@@ -158,6 +158,55 @@ class BuzzheavierTests(BaseAdapterTest):
         self.assertEqual(states[-1]["done"], [0, 1])
         self.assertEqual(states[-1]["upload_id"], "up1")
 
+    def test_progress_cb_sequence(self):
+        events: list[tuple] = []
+
+        def handler(request):
+            url = str(request.url)
+            if request.method == "POST" and url.endswith("/api/upload"):
+                return httpx.Response(200, json={"data": {"id": "up1", "location": "https://buzzheavier.com/sess/up1"}})
+            if request.method == "PATCH":
+                return httpx.Response(204)
+            if request.method == "POST":
+                return httpx.Response(200, json={"data": {"id": "final1"}})
+            return httpx.Response(404)
+
+        adapter = BuzzheavierAdapter(make_config(self.tmp))
+        with mocked_client("fileever.hosts.buzzheavier.make_client", handler):
+            adapter.upload(
+                self.source, "test.bin", len(self.payload),
+                progress_cb=lambda p, d, t: events.append((p, d, t)),
+            )
+
+        self.assertEqual(events, [("start", 0, 2), ("part", 1, 2), ("part", 2, 2)])
+
+    def test_progress_cb_resume_reports_done(self):
+        events: list[tuple] = []
+        cursor = {
+            "v": 1,
+            "upload_id": "up1",
+            "location": "https://buzzheavier.com/sess/up1",
+            "part_size": PART_SIZE,
+            "part_count": 2,
+            "done": [0],
+        }
+
+        def handler(request):
+            if request.method == "PATCH":
+                return httpx.Response(204)
+            if request.method == "POST":
+                return httpx.Response(200, json={"data": {"id": "final1"}})
+            return httpx.Response(404)
+
+        adapter = BuzzheavierAdapter(make_config(self.tmp))
+        with mocked_client("fileever.hosts.buzzheavier.make_client", handler):
+            adapter.upload(
+                self.source, "test.bin", len(self.payload), cursor=cursor,
+                progress_cb=lambda p, d, t: events.append((p, d, t)),
+            )
+
+        self.assertEqual(events, [("start", 1, 2), ("part", 2, 2)])
+
     def test_expired_session_raises(self):
         def handler(request):
             if request.method == "PATCH":

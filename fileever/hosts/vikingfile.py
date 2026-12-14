@@ -23,6 +23,7 @@ class VikingFileAdapter(HostAdapter):
         size: int,
         cursor: dict | None = None,
         on_progress=None,
+        progress_cb=None,
     ) -> UploadResult:
         with make_client(self.timeout, self.proxy) as client:
             state = self._resume_state(cursor, size)
@@ -34,6 +35,8 @@ class VikingFileAdapter(HostAdapter):
             urls = list(state["urls"])
             etags = {str(k): v for k, v in (state.get("etags") or {}).items()}
             state["etags"] = etags
+            if progress_cb:
+                progress_cb("start", len(etags), len(urls))
 
             # VikingFile may hand out 1 GB parts. Upload one at a time in that case
             # so memory stays bounded on a 7 GB runner.
@@ -66,6 +69,8 @@ class VikingFileAdapter(HostAdapter):
                         etags[str(index)] = etag
                         if on_progress:
                             on_progress(snapshot_state(state))
+                        if progress_cb:
+                            progress_cb("part", len(etags), len(urls))
                         return {"PartNumber": index + 1, "ETag": etag}
                     except (Transient, httpx.TransportError) as exc:
                         last_error = exc

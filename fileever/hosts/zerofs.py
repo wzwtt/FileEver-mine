@@ -23,6 +23,7 @@ class ZeroFSAdapter(HostAdapter):
         size: int,
         cursor: dict | None = None,
         on_progress=None,
+        progress_cb=None,
     ) -> UploadResult:
         default_part_size = self.config.part_size
         with make_client(self.timeout, self.proxy) as client:
@@ -30,10 +31,18 @@ class ZeroFSAdapter(HostAdapter):
             if state is None:
                 state = self._initiate(client, name, size, default_part_size)
 
+            if progress_cb:
+                done = 0
+                if state["mode"] == "multi":
+                    done = len(state.get("etags") or {})
+                elif state.get("put_done"):
+                    done = 1
+                progress_cb("start", done, int(state.get("part_count") or 1))
+
             if state["mode"] == "single":
-                self._finish_single(client, source, size, state, on_progress)
+                self._finish_single(client, source, size, state, on_progress, progress_cb)
             else:
-                self._finish_multi(client, source, size, state, on_progress)
+                self._finish_multi(client, source, size, state, on_progress, progress_cb)
 
             complete = self._complete(client, state)
             if complete.status_code in (404, 410):
@@ -138,7 +147,7 @@ class ZeroFSAdapter(HostAdapter):
     # Part transfers
     # ------------------------------------------------------------------
 
-    def _finish_single(self, client: httpx.Client, source: Source, size: int, state: dict, on_progress) -> None:
+    def _finish_single(self, client: httpx.Client, source: Source, size: int, state: dict, on_progress, progress_cb=None) -> None:
         if state.get("put_done"):
             return
         chunk = source.read(0, size)
@@ -150,8 +159,10 @@ class ZeroFSAdapter(HostAdapter):
         state["put_done"] = True
         if on_progress:
             on_progress(snapshot_state(state))
+        if progress_cb:
+            progress_cb("part", 1, 1)
 
-    def _finish_multi(self, client: httpx.Client, source: Source, size: int, state: dict, on_progress) -> None:
+    def _finish_multi(self, client: httpx.Client, source: Source, size: int, state: dict, on_progress, progress_cb=None) -> None:
         part_size = int(state["part_size"])
         part_urls = list(state["part_urls"])
         etags = {str(k): v for k, v in (state.get("etags") or {}).items()}
@@ -192,6 +203,8 @@ class ZeroFSAdapter(HostAdapter):
                     etags[str(index)] = etag
                     if on_progress:
                         on_progress(snapshot_state(state))
+                    if progress_cb:
+                        progress_cb("part", len(etags), len(part_urls))
                     return {"part_number": part_number, "etag": etag}
                 except (Transient, httpx.TransportError) as exc:
                     last_error = exc

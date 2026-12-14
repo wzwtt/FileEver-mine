@@ -44,9 +44,13 @@ class FakeAdapter:
     def __init__(self, behavior):
         self.behavior = behavior
         self.calls: list[dict] = []
+        self.progress_events: list[tuple] = []
 
-    def upload(self, source, name, size, cursor=None, on_progress=None):
+    def upload(self, source, name, size, cursor=None, on_progress=None, progress_cb=None):
         self.calls.append({"name": name, "size": size, "cursor": cursor})
+        if progress_cb:
+            self.progress_events.append(("start", 0, 1))
+            self.progress_events.append(("part", 1, 1))
         return self.behavior(source, name, size, cursor, on_progress)
 
 

@@ -19,7 +19,8 @@ DEFAULTS: dict[str, Any] = {
     # Local `add` uploads to this many hosts only; Actions fills the rest.
     "add_hosts": 1,
     # Upload files under pseudonym filenames so host pages show no real name.
-    "upload_anon_names": False,
+    # "auto" = enabled whenever FILEEVER_NAME_KEY is set.
+    "upload_anon_names": "auto",
     "browser": {
         "headless": False,
         "channel": "chrome",
@@ -106,7 +107,17 @@ class Config:
 
     @property
     def upload_anon_names(self) -> bool:
-        return bool(self.raw.get("upload_anon_names") or False)
+        """Upload under anon-<digest> filenames so host pages show no real name.
+
+        Defaults to "auto": enabled whenever FILEEVER_NAME_KEY is set — the
+        ledger alone cannot hide a filename because host ids construct public
+        page URLs; the page itself must be pseudonymous too.
+        """
+        raw = self.raw.get("upload_anon_names", "auto")
+        if isinstance(raw, str) and raw.strip().lower() == "auto":
+            from .anon import redaction_key
+            return redaction_key() is not None
+        return bool(raw)
 
     @property
     def browser(self) -> dict[str, Any]:

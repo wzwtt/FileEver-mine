@@ -26,6 +26,7 @@ class BuzzheavierAdapter(HostAdapter):
         size: int,
         cursor: dict | None = None,
         on_progress=None,
+        progress_cb=None,
     ) -> UploadResult:
         part_size = self.config.part_size
         ranges = chunk_ranges(size, part_size)
@@ -57,6 +58,8 @@ class BuzzheavierAdapter(HostAdapter):
             else:
                 upload_id = state["upload_id"]
                 location = state["location"]
+            if progress_cb:
+                progress_cb("start", len(state["done"]), len(ranges))
 
             def upload_part(indexed: tuple[int, tuple[int, int]]) -> None:
                 index, (offset, length) = indexed
@@ -83,6 +86,8 @@ class BuzzheavierAdapter(HostAdapter):
                             state["done"].append(index)
                             if on_progress:
                                 on_progress(snapshot_state(state))
+                            if progress_cb:
+                                progress_cb("part", len(state["done"]), len(ranges))
                             return
                         if part.status_code in (404, 410):
                             raise SessionExpired(f"Buzzheavier upload session gone (HTTP {part.status_code})")

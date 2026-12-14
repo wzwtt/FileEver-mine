@@ -7,12 +7,13 @@ from typing import Iterable
 
 import httpx
 
+from . import progress
 from .browser import BrowserMinter, DirectLink
 from .config import Config
 from .errors import Challenge, FileEverError, NotFound, RangeNotSupported, SessionExpired, Transient, UploadError
 from .hosts import HttpSource, LocalSource, get_adapter
 from .http import head_size, make_client, probe_range, sample_from_http, sample_windows_from_http
-from .anon import is_redacted, sample_matches, tag_sample, upload_pseudonym
+from .anon import is_redacted, ledger_name, sample_matches, tag_sample, upload_pseudonym
 from .ledger import Ledger
 from .models import Copy, FileRecord, LOST, MISSING, OK, REPAIR_FAILED, SUPERSEDED, UNKNOWN
 from .util import add_days, iso
@@ -59,6 +60,7 @@ class FileEverService:
         if self.browser is None:
             self.browser = BrowserMinter(self.config)
             self.browser.start()
+        progress.echo(f"[{host}] minting direct link ({file_id[:10]}) — clearing Cloudflare/Turnstile, this can take up to a minute...")
         link = self.browser.mint(host, file_id)
         self._link_cache[cache_key] = (time.time(), link)
         return link
@@ -142,11 +144,17 @@ class FileEverService:
         source,
         size: int,
     ):
-        """Run one adapter upload with resume cursor and progress wiring.
+        """Run one adapter upload with resume cursor, progress and persistence.
 
         On SessionExpired the stored cursor is cleared so the next run restarts
         the transfer from scratch instead of hitting the same dead session.
         """
+        prog = progress.UploadProgress(f"[{copy.host}] {ledger_name(record.name)}")
+        prog.set_totals(0, size)
+
+        def _pcb(phase: str, done: int, total: int) -> None:
+            prog.update(phase, done, total)
+
         try:
             result = adapter.upload(
                 source,
@@ -154,10 +162,13 @@ class FileEverService:
                 size,
                 cursor=copy.part_cursor,
                 on_progress=lambda state: self._save_part_cursor(record, copy, state),
+                progress_cb=_pcb,
             )
         except SessionExpired as exc:
             self._save_part_cursor(record, copy, None)
             raise UploadError(f"upload session expired, will restart from scratch: {exc}") from exc
+        finally:
+            prog.close()
         copy.part_cursor = None
         return result
 
@@ -302,6 +313,8 @@ class FileEverService:
             copy.error = str(exc)
             copy.next_check = add_days(iso(), 1)
         record.upsert_copy(copy)
+        detail = f" ({copy.error})" if copy.error else ""
+        progress.echo(f"[{copy.host}] check {copy.id[:10]}: {copy.status}{detail}")
         return copy
 
     def _verify_link(self, record: FileRecord, link: DirectLink) -> int:

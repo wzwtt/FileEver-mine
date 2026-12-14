@@ -29,6 +29,11 @@ refresh_interval_days: 10
 # every enabled host yourself. The CLI --hosts flag overrides this.
 add_hosts: 1
 
+# Upload files under anon-<digest> filenames so the PUBLIC host pages never
+# show a real filename (the ledger's host ids let anyone open those pages).
+# "auto" = enabled whenever FILEEVER_NAME_KEY is set. true/false to override.
+upload_anon_names: auto
+
 browser:
   # Cloudflare managed challenges do not reliably auto-solve headless.
   # On GitHub Actions, run under xvfb-run and keep this false.

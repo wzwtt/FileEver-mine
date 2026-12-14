@@ -408,6 +408,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    from .progress import set_quiet
+    set_quiet(bool(getattr(args, "json", False)))
     try:
         return int(args.func(args) or 0)
     except KeyboardInterrupt:

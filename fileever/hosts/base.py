@@ -70,6 +70,7 @@ class HostAdapter:
         size: int,
         cursor: dict | None = None,
         on_progress: Callable[[dict], None] | None = None,
+        progress_cb: Callable[[str, int, int], None] | None = None,
     ) -> UploadResult:
         """Upload ``source`` in parts.
 
@@ -77,6 +78,9 @@ class HostAdapter:
         when it matches this transfer, already-completed parts are skipped.
         ``on_progress`` is called with a snapshot of the resume state after each
         part completes so the caller can persist it for cross-job resume.
+        ``progress_cb`` receives ``(phase, done_parts, total_parts)`` with
+        phase ``"start"`` once the session is known and ``"part"`` after each
+        completed part, for display purposes.
         """
         raise NotImplementedError
 
