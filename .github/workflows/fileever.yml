@@ -1,0 +1,182 @@
+name: FileEver sync
+
+on:
+  schedule:
+    # Every 6 hours. Adjust after you know how many files are due per day.
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: 'Maximum files to process this run'
+        required: false
+        default: '200'
+        type: string
+      host:
+        description: 'Only this host (buzzheavier / zerofs / vikingfile); empty = all'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fileever-sync
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan due batches
+    runs-on: ubuntu-latest
+    outputs:
+      batches: ${{ steps.plan.outputs.batches }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Prepare data worktree
+        run: |
+          if git ls-remote --exit-code --heads origin data >/dev/null 2>&1; then
+            git fetch --depth=1 origin data
+            git worktree add --detach ../fileever-data FETCH_HEAD
+          else
+            echo "::warning::No 'data' branch yet. Run the bootstrap command in README.md."
+            mkdir -p ../fileever-data/files
+          fi
+
+      - name: Build batches
+        id: plan
+        shell: bash
+        run: |
+          LIMIT="${{ github.event.inputs.limit || '200' }}"
+          HOST="${{ github.event.inputs.host || '' }}"
+          RESULT=$(python -m fileever --data-dir ../fileever-data plan \
+            --limit "$LIMIT" --host "$HOST" --batches-dir batches)
+          echo "$RESULT"
+          echo "batches=$(echo "$RESULT" | python -c 'import sys,json; print(json.dumps(json.load(sys.stdin)["indices"]))')" >> "$GITHUB_OUTPUT"
+
+      - name: Upload batch files
+        if: steps.plan.outputs.batches != '[]'
+        uses: actions/upload-artifact@v4
+        with:
+          name: batches
+          path: batches/
+          retention-days: 1
+
+  run:
+    name: Batch ${{ matrix.batch }}
+    needs: plan
+    if: needs.plan.outputs.batches != '[]' && needs.plan.outputs.batches != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        batch: ${{ fromJson(needs.plan.outputs.batches) }}
+    env:
+      BUZZHEAVIER_ACCOUNT_ID: ${{ secrets.BUZZHEAVIER_ACCOUNT_ID }}
+      VIKINGFILE_USER: ${{ secrets.VIKINGFILE_USER }}
+      FILEEVER_PROXY: ${{ secrets.FILEEVER_PROXY }}
+      # Optional: keeps names pseudonymized if a record is (re)written here.
+      FILEEVER_NAME_KEY: ${{ secrets.FILEEVER_NAME_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          google-chrome --version || true
+
+      - name: Prepare data worktree
+        run: |
+          git fetch --depth=1 origin data
+          git worktree add --detach ../fileever-data FETCH_HEAD
+
+      - name: Download batch plan
+        uses: actions/download-artifact@v4
+        with:
+          name: batches
+          path: batches
+
+      - name: Run batch
+        shell: bash
+        run: |
+          xvfb-run -a -s "-screen 0 1280x1024x24" \
+            python -m fileever --data-dir ../fileever-data sync \
+            --batch-file "batches/batch-${{ matrix.batch }}.json" \
+            --changes-dir changes \
+            --host "${{ github.event.inputs.host || '' }}" \
+            --json
+
+      - name: Upload changed records
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: changes-${{ matrix.batch }}
+          path: changes/
+          if-no-files-found: ignore
+          retention-days: 1
+
+  commit:
+    name: Commit ledger
+    needs: [plan, run]
+    if: always() && needs.plan.outputs.batches != '[]' && needs.plan.outputs.batches != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Prepare data worktree
+        run: |
+          git fetch --depth=1 origin data
+          git worktree add --detach ../fileever-data FETCH_HEAD
+
+      - name: Download changed records
+        uses: actions/download-artifact@v4
+        with:
+          pattern: changes-*
+          merge-multiple: true
+          path: incoming
+
+      - name: Merge changes
+        env:
+          # Optional: pseudonymizes any plaintext names on merge (safety net).
+          FILEEVER_NAME_KEY: ${{ secrets.FILEEVER_NAME_KEY }}
+        run: |
+          python -m fileever --data-dir ../fileever-data merge --changes-dir incoming
+
+      - name: Commit to data branch
+        run: |
+          cd ../fileever-data
+          git config user.name "fileever-bot"
+          git config user.email "fileever-bot@users.noreply.github.com"
+          git add files manifest.json
+          if git diff --cached --quiet; then
+            echo "No ledger changes."
+          else
+            git commit -m "sync: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            git push origin HEAD:data
+          fi
+

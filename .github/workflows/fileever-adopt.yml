@@ -1,0 +1,108 @@
+name: FileEver adopt
+
+on:
+  workflow_dispatch:
+    inputs:
+      host:
+        description: 'Host for a single id (buzzheavier / zerofs / vikingfile)'
+        required: false
+        default: 'buzzheavier'
+        type: choice
+        options: [buzzheavier, zerofs, vikingfile]
+      id:
+        description: 'Single file id/hash'
+        required: false
+        default: ''
+        type: string
+      name:
+        description: 'Optional display name'
+        required: false
+        default: ''
+        type: string
+      size:
+        description: 'Optional size in bytes'
+        required: false
+        default: ''
+        type: string
+      links:
+        description: 'Optional multiline links (one per line); takes precedence over id'
+        required: false
+        default: ''
+        type: string
+      repair:
+        description: 'Fill the other hosts after adopting'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fileever-sync
+  cancel-in-progress: false
+
+jobs:
+  adopt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          google-chrome --version || true
+
+      - name: Prepare data worktree
+        run: |
+          if ! git ls-remote --exit-code --heads origin data >/dev/null 2>&1; then
+            echo "::error::Create the 'data' branch once (see README.md)."
+            exit 1
+          fi
+          git fetch --depth=1 origin data
+          git worktree add --detach ../fileever-data FETCH_HEAD
+
+      - name: Adopt files
+        shell: bash
+        env:
+          LINKS: ${{ inputs.links }}
+          HOST: ${{ inputs.host }}
+          FILE_ID: ${{ inputs.id }}
+          FILE_NAME: ${{ inputs.name }}
+          FILE_SIZE: ${{ inputs.size }}
+          # Optional: pseudonymize file names in the public ledger (see README).
+          FILEEVER_NAME_KEY: ${{ secrets.FILEEVER_NAME_KEY }}
+        run: |
+          EXTRA=""
+          if [ "${{ inputs.repair }}" = "true" ]; then EXTRA="--repair"; fi
+          if [ -n "$LINKS" ]; then
+            printf '%s\n' "$LINKS" > links.txt
+            CMD=(adopt-links --file links.txt --host "$HOST" $EXTRA)
+          else
+            ARGS=(adopt --host "$HOST" --id "$FILE_ID" $EXTRA)
+            if [ -n "$FILE_NAME" ]; then ARGS+=(--name "$FILE_NAME"); fi
+            if [ -n "$FILE_SIZE" ]; then ARGS+=(--size "$FILE_SIZE"); fi
+            CMD=("${ARGS[@]}")
+          fi
+          xvfb-run -a -s "-screen 0 1280x1024x24" \
+            python -m fileever --data-dir ../fileever-data "${CMD[@]}" --json
+
+      - name: Commit to data branch
+        run: |
+          cd ../fileever-data
+          git config user.name "fileever-bot"
+          git config user.email "fileever-bot@users.noreply.github.com"
+          git add files manifest.json
+          if git diff --cached --quiet; then
+            echo "No ledger changes."
+          else
+            git commit -m "adopt: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            git push origin HEAD:data
+          fi

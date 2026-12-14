@@ -1,0 +1,54 @@
+# FileEver configuration.
+# Copy to config.yml and adjust. Environment variables override these values.
+
+data_dir: ./data
+
+# How many healthy copies a file should keep.
+quorum: 3
+
+# One check/repair batch. The Actions workflow uses this as the matrix batch size.
+batch_size: 20
+
+# Upload part size. 64 MiB is a good balance for 100 GB files on a 14 GB runner.
+part_size_mb: 64
+
+# HTTP timeout in seconds.
+timeout: 60
+
+# Parallel upload workers per host. Keep at 1-2 for free hosts.
+upload_workers: 2
+
+# Retention-aware scheduling (days).
+check_interval_days: 3
+refresh_interval_days: 10
+
+# How many hosts a local `add` uploads to. The default of 1 uploads a single
+# seed copy from your machine and the GitHub Actions robot replicates it to
+# the remaining hosts (saves your upload time and bandwidth for large files).
+# Use a number (1), an explicit list ([buzzheavier]), or "all" to upload to
+# every enabled host yourself. The CLI --hosts flag overrides this.
+add_hosts: 1
+
+browser:
+  # Cloudflare managed challenges do not reliably auto-solve headless.
+  # On GitHub Actions, run under xvfb-run and keep this false.
+  headless: false
+  channel: chrome          # chrome or msedge
+  profile_dir: .browser-profile
+  timeout_seconds: 90
+
+hosts:
+  buzzheavier:
+    enabled: true
+    account_id: ""         # optional; anonymous uploads work without it
+  zerofs:
+    enabled: true
+    bucket_code: "e1"      # ZeroFS storage region code
+  vikingfile:
+    enabled: true
+    user: ""               # empty for anonymous uploads
+
+# Filename privacy (no config key here): set the FILEEVER_NAME_KEY environment
+# variable to any random string (e.g. a GitHub Actions secret) and file names
+# are stored in the public ledger as HMAC pseudonyms (anon:...) instead of
+# plaintext. Unset = plain names. See README.md "Filename privacy".

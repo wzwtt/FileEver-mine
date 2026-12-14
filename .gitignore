@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+config.yml
+data/
+.browser-profile/
+.temp/
+batches/
+changes/
+*.tmp
+afu-rawdump-ui.png

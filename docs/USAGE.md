@@ -1,0 +1,417 @@
+# FileEver Usage Guide
+
+A complete, example-driven manual for FileEver: multi-host file copies with
+browser-assisted direct links. For the short version see the
+[README](../README.md); this document is the full reference.
+
+---
+
+## 1. What FileEver does
+
+FileEver keeps **peer copies** of every file on three free file hosts:
+
+| Host | Page URL | Upload | Read |
+|---|---|---|---|
+| Buzzheavier | `buzzheavier.com/<id>` | public API (PATCH parts) | curl_cffi fast path or browser |
+| ZeroFS | `zerofs.link/f/<id>/` | public API (presigned PUT) | browser (Turnstile) |
+| VikingFile | `vikingfile.com/f/<id>` | public API (presigned PUT) | browser (Turnstile) |
+
+The design has two rules that explain everything else:
+
+1. **Any healthy copy can rebuild any other copy.** There is no "primary".
+   If ZeroFS deletes your file, the robot re-uploads it to ZeroFS *from*
+   Buzzheavier — nobody needs the original local file again.
+2. **A file is healthy when it has `quorum` (default 3) readable copies.**
+   Below that, the robot repairs it automatically on the next run.
+
+A real browser (Patchright driving Chrome/Edge) is used **only to mint signed
+direct links** — it clears Cloudflare/Turnstile, then hands the URL to a plain
+HTTP client. File bytes are streamed in chunks and never pass through the
+browser, which is what makes 100 GB files possible without a big disk.
+
+### The lifecycle of a file
+
+```
+you (local)                 GitHub Actions (every 6 h, or manual)
+───────────                 ───────────────────────────────────
+add  ──► 1 seed copy  ──►   sync: check copies, refresh retention,
+push ledger                 replicate to remaining hosts, repair losses
+```
+
+You upload **one seed copy** from your machine (`add_hosts: 1`); the Actions
+robot replicates it to the other hosts, keeps all copies alive, and repairs
+losses — forever, for free on a public repository.
+
+---
+
+## 2. Installation
+
+Requirements: Python 3.11+ and a Chrome or Edge browser (any of Chrome,
+Edge; on Linux CI they run under `xvfb-run`).
+
+```bash
+git clone https://github.com/wzwtt/FileEver.git
+cd FileEver
+python -m pip install -r requirements.txt
+```
+
+`requirements.txt` installs `httpx`, `PyYAML`, `curl_cffi` and `patchright`.
+No API keys are needed — all three hosts work anonymously.
+
+---
+
+## 3. One-time setup
+
+### 3.1 Configuration
+
+```bash
+cp config.example.yml config.yml
+python -m fileever init        # creates config.yml + data dir + manifest
+```
+
+`config.yml` is gitignored. Sensible defaults; you normally change nothing.
+
+### 3.2 The ledger and the `data` branch
+
+The ledger (one JSON file per backed-up file) lives on a dedicated **`data`
+branch** so GitHub Actions can read/write it. Create it once:
+
+```bash
+git checkout --orphan data
+git rm -rf .
+mkdir -p files
+git commit --allow-empty -m "init data branch"
+git push origin data
+git checkout main
+```
+
+For daily local use, attach a worktree so commands can write directly to that
+branch (adjust `..` if your clone lives elsewhere):
+
+```bash
+git worktree add ../fileever-data data
+```
+
+From now on, pass `--data-dir ../fileever-data` to every command that should
+touch the real ledger. (Without it, commands use `./data`, which is fine for
+experiments.)
+
+### 3.3 GitHub secrets (all optional)
+
+| Secret | Purpose |
+|---|---|
+| `BUZZHEAVIER_ACCOUNT_ID` | upload under your Buzzheavier account |
+| `VIKINGFILE_USER` | upload under your VikingFile account |
+| `FILEEVER_PROXY` | route transfers through a proxy |
+| `FILEEVER_NAME_KEY` | **privacy**: pseudonymize everything identifying in the ledger (see §8) |
+
+### 3.4 Enable the workflow
+
+The sync workflow (`.github/workflows/fileever.yml`) runs on `schedule`
+(every 6 h) and `workflow_dispatch`. Enable Actions in the repository settings;
+nothing else to configure.
+
+---
+
+## 4. Use case 1 — back up a large local file
+
+```bash
+python -m fileever --data-dir ../fileever-data add "D:\videos\trip-2026.mkv"
+```
+
+What happens, step by step:
+
+1. The file is hashed (content-addressed key) and a ledger record is created.
+2. It uploads **one seed copy** to the first enabled host (Buzzheavier by
+   default, `add_hosts: 1`). A few Edge/Chrome windows may open to clear
+   Cloudflare for the readability check — do not close them.
+3. The record lands with 1/3 copies → `needs_repair` → the robot replicates
+   it to ZeroFS and VikingFile on the next sync run.
+
+Real example output (`--json`):
+
+```json
+{
+  "key": "f_88bcf391e2234301",
+  "name": "probe.bin",
+  "size": 1024,
+  "copies": [
+    {"host": "buzzheavier", "status": "ok", "id": "7xfbvc5tkwnc",
+     "url": "https://buzzheavier.com/7xfbvc5tkwnc", "error": null},
+    {"host": "zerofs", "status": "ok", "id": "DBWgfHn",
+     "url": "https://zerofs.link/f/DBWgfHn/", "error": null}
+  ]
+}
+```
+
+Copy statuses you may see:
+
+| Status | Meaning | What happens next |
+|---|---|---|
+| `ok` | readable, size verified, Range probe passed | nothing |
+| `unknown` | Cloudflare/network got in the way (403/429/5xx, browser failed) | re-checked next run; **never** repaired on this alone |
+| `missing` | the host explicitly said 404/410 | repaired from a healthy peer |
+| `repair_failed` | an upload attempt failed | retried next run; resume from last part |
+| `superseded` / `lost` | historical / every copy gone | informational only |
+
+### Push the ledger
+
+```bash
+cd ../fileever-data
+git add files manifest.json
+git commit -S -m "add: trip-2026.mkv"
+git push
+```
+
+That's it. Watch **Actions → FileEver sync** to see the robot fill the
+remaining copies (or press *Run workflow* to trigger it immediately).
+
+### Interrupted uploads resume
+
+Every completed part is persisted (`part_cursor`). If the transfer dies —
+laptop sleep, network drop, 6-hour CI limit — run the **same `add` command
+again**: it skips the parts the host already accepted and continues. Only if
+the host expired the upload session does it restart from byte 0.
+
+---
+
+## 5. Use case 2 — files that already live on a host
+
+Migrating from Buzzheavier-Keeper or any existing links? **No local upload
+needed** — FileEver adopts the existing copy and the robot fills the rest.
+
+Single file:
+
+```bash
+python -m fileever --data-dir ../fileever-data adopt --host buzzheavier \
+    --id 7xfbvc5tkwnc --repair
+```
+
+A whole link list (`links.txt`, one URL per line, `#` comments allowed):
+
+```text
+# links.txt
+https://buzzheavier.com/7xfbvc5tkwnc
+https://bzzhr.to/abcdefghijk
+https://zerofs.link/f/DBWgfHn/
+```
+
+```bash
+python -m fileever --data-dir ../fileever-data adopt-links --file links.txt --limit 20
+```
+
+What adoption does: mints the page once to learn name/size, records a
+`sample_hash` from the first/last 64 KiB (without downloading the file), then
+`--repair` fills the other hosts from it. Skip `--repair` and let the robot do
+it during sync — same result, zero local work.
+
+---
+
+## 6. Use case 3 — everyday operations
+
+```bash
+# what do I have and how healthy is it
+python -m fileever --data-dir ../fileever-data status
+
+# JSON for scripts
+python -m fileever --data-dir ../fileever-data status --json
+
+# manually check copies that are due (default schedule: every 3 days)
+python -m fileever --data-dir ../fileever-data check --due --limit 20
+
+# keep-alive ping (counts as download activity on ZeroFS/VikingFile)
+python -m fileever --data-dir ../fileever-data keepalive --due --limit 20
+
+# debug a single direct link without downloading any bytes
+python -m fileever --data-dir ../fileever-data mint buzzheavier <file-id>
+```
+
+`status` output:
+
+```
+KEY                  SIZE   OK  COPIES
+f_88bcf391e2234301   1.0 KB 1/3 buzzheavier:unknown, zerofs:ok, vikingfile:unknown
+
+1 files; manifest: ../fileever-data/manifest.json
+```
+
+---
+
+## 7. Use case 4 — a copy disappeared
+
+You normally do nothing: `sync` repairs every file whose `ok` copies are
+below `quorum`. To force it locally:
+
+```bash
+python -m fileever --data-dir ../fileever-data repair --limit 5
+python -m fileever --data-dir ../fileever-data repair --key f_88bcf391e2234301
+```
+
+Safety rules the robot obeys (and you should too):
+
+- a Cloudflare challenge is **not** a dead file — only an explicit 404/410
+  marks `missing`, and only `ok_count < quorum` triggers repair;
+- before copying, the source is verified against the ledger's sample hash;
+  after uploading, the new copy is verified the same way — corruption is
+  marked `repair_failed`, never propagated.
+
+Free-tier retention: ZeroFS and VikingFile delete files after ~15 days without
+activity. `next_refresh` (default 10 days) triggers a same-host re-upload —
+a small Range probe counts as activity, and the robot keeps everything alive
+as long as it runs on schedule.
+
+---
+
+## 8. Privacy — using a public repository safely
+
+A public repository gives unlimited Actions minutes, so the ledger lives in
+public too. Set the `FILEEVER_NAME_KEY` secret (any random string) and the
+ledger stops leaking content identities:
+
+| Field in the ledger | Without key | With `FILEEVER_NAME_KEY` |
+|---|---|---|
+| `name` | plaintext | `anon:<16 hex>` (HMAC pseudonym, deterministic) |
+| `key` | `f_<sha256[:16]>` | `f_<HMAC(key, sha256)[:16]>` |
+| `sample_hash` | raw content digest | `v2:<HMAC(key, sample)>` — cannot be tested without the key |
+| `sha256` | full content hash | **withheld** (null) |
+| `url` (host page) | stored | **withheld** — the page would show the real filename |
+| CLI / Actions logs | plaintext names | pseudonyms |
+
+Optional extra: `upload_anon_names: true` in `config.yml` uploads files under
+`anon-<digest>.<ext>` names, so even the **host pages** never show a real
+filename. Recommended together with the key for maximum privacy.
+
+What still remains visible in a public ledger: file sizes, timestamps, host
+ids, copy statuses. VikingFile ids are content-derived hashes (their API
+requires them); they cannot be tested against a candidate file without
+computing the hash of that file.
+
+Notes:
+
+- the mapping is irreversible — keep your own `name → pseudonym` note;
+- set the secret **before** your first `add`/`adopt`; records written without
+  it keep plaintext names;
+- `add`/`adopt` also pseudonymize their CLI output when the key is set, so
+  public Actions logs stay clean.
+
+---
+
+## 9. Large files in depth
+
+- **Chunking**: files transfer as `part_size_mb` (default 64 MiB) parts, read
+  via HTTP Range from the source and streamed into the target's upload API.
+  No whole-file download, ever.
+- **Local time**: `add` uploads one seed copy — roughly `size / upload
+  bandwidth`. 100 GB at 30 Mbps ≈ 7–8 h. Run it overnight; it resumes.
+- **Actions time**: replication happens on CI runners (faster pipes, 14 GB
+  disk is enough because nothing is buffered whole). Each matrix job has a
+  6-hour limit; resumable cursors make multi-run transfers safe.
+- **Memory**: big VikingFile parts (1 GB) automatically switch to a single
+  worker to stay within runner memory.
+- **Tuning**: `part_size_mb`, `upload_workers`, `timeout` in `config.yml`.
+
+---
+
+## 10. GitHub Actions
+
+`FileEver sync` (schedule + manual):
+
+1. **plan** — pick due files, split into batches (`batch_size`, default 20);
+2. **run** — one matrix job per batch, browser under `xvfb-run`, writes
+   per-record changes as artifacts;
+3. **commit** — merge changes into the `data` branch (`fileever-bot`).
+
+Manual run: **Actions → FileEver sync → Run workflow** with optional `limit`
+and `host` inputs. `FileEver adopt` is dispatch-only (single id or multiline
+links).
+
+Minutes: free and unlimited on public repositories. Private repositories draw
+from the 2000 min/month allowance.
+
+---
+
+## 11. Command reference
+
+```
+fileever [--config PATH] [--data-dir DIR] <command> ...
+```
+
+| Command | Purpose | Notable flags |
+|---|---|---|
+| `init` | create config + data dir + manifest | |
+| `add PATH` | hash, record, upload seed copy | `--hosts a,b`, `--name`, `--notes`, `--no-verify`, `--json` |
+| `adopt --host H --id ID` | register an existing host copy | `--name`, `--size`, `--repair`, `--json` |
+| `adopt-links --file F` | adopt many links from a text file | `--host` (for bare ids), `--repair`, `--limit` |
+| `check` | verify copies are readable | `--key`, `--host`, `--due`, `--limit` |
+| `keepalive` | same as check (activity ping) | same |
+| `repair` | rebuild copies below quorum | `--key`, `--hosts`, `--limit` |
+| `sync` | checks + refreshes + repairs for due files | `--key`, `--batch-file`, `--host`, `--limit` |
+| `status` | ledger overview | `--json` |
+| `plan` | build due batches (CI internal) | `--host`, `--limit`, `--batch-size`, `--batches-dir` |
+| `merge` | merge change records (CI internal) | `--changes-dir` |
+| `mint HOST ID` | debug: print a direct link | |
+
+`--json` on most commands emits machine-readable output. Exit code `0` only
+when at least one copy exists/was created.
+
+---
+
+## 12. Configuration reference
+
+```yaml
+data_dir: ./data            # ledger location (or FILEEVER_DATA_DIR env)
+quorum: 3                   # healthy = this many ok copies
+batch_size: 20              # Actions matrix batch size
+part_size_mb: 64            # upload chunk size
+timeout: 60                 # HTTP timeout (s)
+upload_workers: 2           # parallel part uploads per host
+check_interval_days: 3      # readability re-check cadence
+refresh_interval_days: 10   # same-host re-upload before retention expiry
+add_hosts: 1                # local add uploads: N | [list] | "all"
+upload_anon_names: false    # upload under anon-<digest> filenames
+browser:
+  headless: false           # keep false; CI uses xvfb-run
+  channel: chrome           # chrome | msedge (falls back automatically)
+  profile_dir: .browser-profile
+  timeout_seconds: 90
+hosts:
+  buzzheavier: {enabled: true, account_id: ""}
+  zerofs: {enabled: true, bucket_code: "e1"}
+  vikingfile: {enabled: true, user: ""}
+```
+
+Environment overrides: `FILEEVER_DATA_DIR`, `FILEEVER_CONFIG`,
+`BUZZHEAVIER_ACCOUNT_ID`, `ZEROOFS_BUCKET_CODE`, `VIKINGFILE_USER`,
+`FILEEVER_PROXY`, `FILEEVER_NAME_KEY`.
+
+---
+
+## 13. Troubleshooting
+
+| Symptom | Meaning | Fix |
+|---|---|---|
+| `status: unknown` everywhere | Cloudflare blocked the browser | usually clears next run; check `mint HOST ID` |
+| `VikingFile Turnstile did not produce a download link` | widget didn't solve in 75 s | retry; try the other browser channel |
+| `Buzzheavier challenge during token step (HTTP 403)` | CF is hostile to your IP | retry later, or set `FILEEVER_PROXY` |
+| `patchright/playwright is not installed` | missing dep | `pip install patchright` |
+| `No usable Chrome/Edge channel` | no system browser | install Chrome or Edge |
+| upload restarts from 0 | host expired the session | expected; the cursor was discarded safely |
+| `size mismatch` → `unknown` | host copy differs from ledger | inspect; never force-repair over it |
+| CI browser hangs | headless managed challenge | keep `headless: false` + `xvfb-run` (workflow does) |
+
+Nothing here loses data: statuses are conservative by design, and a repair
+only ever reads from a verified-healthy peer.
+
+---
+
+## 14. For AI agents
+
+This repository ships a universal agent skill in `.agents/skills/fileever/`
+(the cross-tool Agent Skills location) with a mirror at
+`.claude/skills/fileever/`. It teaches coding agents how to operate FileEver
+safely — the invariants, the command cookbook, and the failure semantics.
+Open the repository (or your instance of it) with any Agent Skills-compatible
+agent (OpenCode reads `.agents/skills` natively, Claude Code reads the
+`.claude` mirror) and ask for "fileever" tasks; the agent loads the skill
+automatically. For other tools, copy the folder into that tool's skills
+directory or point its skill configuration at it.
