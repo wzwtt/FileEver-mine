@@ -31,7 +31,7 @@ jobs:
     outputs:
       batches: ${{ steps.plan.outputs.batches }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - uses: actions/setup-python@v5
         with:
@@ -89,7 +89,7 @@ jobs:
       # Optional: keeps names pseudonymized if a record is (re)written here.
       FILEEVER_NAME_KEY: ${{ secrets.FILEEVER_NAME_KEY }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - uses: actions/setup-python@v5
         with:
@@ -138,7 +138,7 @@ jobs:
     if: always() && needs.plan.outputs.batches != '[]' && needs.plan.outputs.batches != ''
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - uses: actions/setup-python@v5
         with:
