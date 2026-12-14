@@ -1,1 +1,22 @@
-{"version": 1, "updated_at": "2026-12-12T16:20:00Z", "file_count": 0, "files": []}
+{
+  "version": 1,
+  "updated_at": "2026-12-14T07:59:56Z",
+  "file_count": 1,
+  "files": [
+    {
+      "key": "f_71230fb8b70fb5b6",
+      "name": "anon:e22ffef5614985d8",
+      "size": 238591028,
+      "quorum": 3,
+      "ok_count": 1,
+      "updated_at": "2026-12-14T07:59:56Z",
+      "copies": [
+        {
+          "host": "buzzheavier",
+          "status": "ok",
+          "next_check": "2026-12-17T07:59:56Z"
+        }
+      ]
+    }
+  ]
+}

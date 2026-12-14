@@ -1,0 +1,28 @@
+{
+  "key": "f_71230fb8b70fb5b6",
+  "name": "anon:e22ffef5614985d8",
+  "size": 238591028,
+  "sha256": null,
+  "sample_hash": "v2:b81b49ffe499359e6c59c7085f74c9389b511647379f8f856cf1f7aed044909f",
+  "quorum": 3,
+  "created_at": "2026-12-14T07:57:59Z",
+  "updated_at": "2026-12-14T07:59:56Z",
+  "notes": "",
+  "copies": [
+    {
+      "host": "buzzheavier",
+      "id": "ecohlddreqt5",
+      "url": "",
+      "read_mode": "browser",
+      "status": "ok",
+      "size": 238591028,
+      "last_checked": "2026-12-14T07:59:56Z",
+      "last_ok": "2026-12-14T07:59:56Z",
+      "next_check": "2026-12-17T07:59:56Z",
+      "next_refresh": "2026-12-24T07:59:33Z",
+      "part_cursor": null,
+      "error": null,
+      "fingerprint": "curl_cffi:chrome"
+    }
+  ]
+}
