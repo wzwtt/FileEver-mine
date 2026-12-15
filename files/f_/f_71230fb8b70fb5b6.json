@@ -6,7 +6,7 @@
   "sample_hash": "v2:b81b49ffe499359e6c59c7085f74c9389b511647379f8f856cf1f7aed044909f",
   "quorum": 3,
   "created_at": "2026-12-14T07:57:59Z",
-  "updated_at": "2026-12-15T03:15:17Z",
+  "updated_at": "2026-12-15T09:59:45Z",
   "notes": "",
   "copies": [
     {
@@ -26,61 +26,32 @@
     },
     {
       "host": "zerofs",
-      "id": "3kk4say",
+      "id": "y9rTYfp",
       "url": "",
       "read_mode": "browser",
       "status": "unknown",
       "size": 238591028,
-      "last_checked": "2026-12-15T03:15:02Z",
+      "last_checked": "2026-12-15T09:56:13Z",
       "last_ok": null,
-      "next_check": "2026-12-16T03:15:02Z",
-      "next_refresh": "2026-12-25T03:05:10Z",
+      "next_check": "2026-12-16T09:56:13Z",
+      "next_refresh": "2026-12-25T09:43:28Z",
       "part_cursor": null,
       "error": "ZeroFS Turnstile did not enable the download button",
       "fingerprint": null
     },
     {
       "host": "vikingfile",
-      "id": "IgWqNLzaTa",
+      "id": "we6qP8j8fa",
       "url": "",
       "read_mode": "browser",
-      "status": "repair_failed",
+      "status": "unknown",
       "size": 238591028,
-      "last_checked": "2026-12-15T03:10:14Z",
+      "last_checked": "2026-12-15T09:59:18Z",
       "last_ok": null,
-      "next_check": "2026-12-16T03:10:14Z",
-      "next_refresh": "2026-12-24T08:20:56Z",
-      "part_cursor": {
-        "v": 1,
-        "upload_id": "Y2U3M2I3OGYtOWI2Zi00OWEwLTg3YzYtN2U1OGI4ZDMzYWJh",
-        "key": "A6goCb811z",
-        "part_size": 23859103,
-        "urls": [
-          "https://charming-glaser.s3.bhs.io.cloud.ovh.net/A6goCb811z?uploadId=Y2U3M2I3OGYtOWI2Zi00OWEwLTg3YzYtN2U1OGI4ZDMzYWJh&partNumber=1&X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=12d9e8c00a5148b180664101e49eca30%2F20261215%2Fbhs%2Fs3%2Faws4_request&X-Amz-Date=20261215T030959Z&X-Amz-SignedHeaders=host&X-Amz-Expires=86400&X-Amz-Signature=21650acef1542b2ddc36153d8ddeb4b1d2002d9f4aaa08b9f1f2f4428f5af3ec",
-          "https://charming-glaser.s3.bhs.io.cloud.ovh.net/A6goCb811z?uploadId=Y2U3M2I3OGYtOWI2Zi00OWEwLTg3YzYtN2U1OGI4ZDMzYWJh&partNumber=2&X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=12d9e8c00a5148b180664101e49eca30%2F20261215%2Fbhs%2Fs3%2Faws4_request&X-Amz-Date=20261215T030959Z&X-Amz-SignedHeaders=host&X-Amz-Expires=86400&X-Amz-Signature=24397d6c31c30c95fbcf50b32b3a895dceee7525e25f2388e3a9959bd0cc2a50",
-          "https://charming-glaser.s3.bhs.io.cloud.ovh.net/A6goCb811z?uploadId=Y2U3M2I3OGYtOWI2Zi00OWEwLTg3YzYtN2U1OGI4ZDMzYWJh&partNumber=3&X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=12d9e8c00a5148b180664101e49eca30%2F20261215%2Fbhs%2Fs3%2Faws4_request&X-Amz-Date=20261215T030959Z&X-Amz-SignedHeaders=host&X-Amz-Expires=86400&X-Amz-Signature=2e2f7d61e16dfeaf0718bf6c403cd283254781f2e99f9a6699050ba2e249c46b",
-          "https://charming-glaser.s3.bhs.io.cloud.ovh.net/A6goCb811z?uploadId=Y2U3M2I3OGYtOWI2Zi00OWEwLTg3YzYtN2U1OGI4ZDMzYWJh&partNumber=4&X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=12d9e8c00a5148b180664101e49eca30%2F20261215%2Fbhs%2Fs3%2Faws4_request&X-Amz-Date=20261215T030959Z&X-Amz-SignedHeaders=host&X-Amz-Expires=86400&X-Amz-Signature=e10c6899a71a0795894d34597b641b4f8c70b8ce783d642af07d104c066a8886",
-          "https://charming-glaser.s3.bhs.io.cloud.ovh.net/A6goCb811z?uploadId=Y2U3M2I3OGYtOWI2Zi00OWEwLTg3YzYtN2U1OGI4ZDMzYWJh&partNumber=5&X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=12d9e8c00a5148b180664101e49eca30%2F20261215%2Fbhs%2Fs3%2Faws4_request&X-Amz-Date=20261215T031000Z&X-Amz-SignedHeaders=host&X-Amz-Expires=86400&X-Amz-Signature=7f35fdd2adb915995c673ab8fcd1fd2faddd041e30f03f6901591eeba8f2fb17",
-          "https://charming-glaser.s3.bhs.io.cloud.ovh.net/A6goCb811z?uploadId=Y2U3M2I3OGYtOWI2Zi00OWEwLTg3YzYtN2U1OGI4ZDMzYWJh&partNumber=6&X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=12d9e8c00a5148b180664101e49eca30%2F20261215%2Fbhs%2Fs3%2Faws4_request&X-Amz-Date=20261215T031000Z&X-Amz-SignedHeaders=host&X-Amz-Expires=86400&X-Amz-Signature=577bc5eda87232873ccf9d64ea6200148edaa2ad389d79dc14e5fe980a46bd5c",
-          "https://charming-glaser.s3.bhs.io.cloud.ovh.net/A6goCb811z?uploadId=Y2U3M2I3OGYtOWI2Zi00OWEwLTg3YzYtN2U1OGI4ZDMzYWJh&partNumber=7&X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=12d9e8c00a5148b180664101e49eca30%2F20261215%2Fbhs%2Fs3%2Faws4_request&X-Amz-Date=20261215T031000Z&X-Amz-SignedHeaders=host&X-Amz-Expires=86400&X-Amz-Signature=25ef736fcf70fd2707ba1dd5c3bdee8bb99a4571edac6a7bc1dd4fcb988320bc",
-          "https://charming-glaser.s3.bhs.io.cloud.ovh.net/A6goCb811z?uploadId=Y2U3M2I3OGYtOWI2Zi00OWEwLTg3YzYtN2U1OGI4ZDMzYWJh&partNumber=8&X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=12d9e8c00a5148b180664101e49eca30%2F20261215%2Fbhs%2Fs3%2Faws4_request&X-Amz-Date=20261215T031000Z&X-Amz-SignedHeaders=host&X-Amz-Expires=86400&X-Amz-Signature=4339fd9c071047b86e9174276276c06df97bad374d269aa5018804c76ca4ad65",
-          "https://charming-glaser.s3.bhs.io.cloud.ovh.net/A6goCb811z?uploadId=Y2U3M2I3OGYtOWI2Zi00OWEwLTg3YzYtN2U1OGI4ZDMzYWJh&partNumber=9&X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=12d9e8c00a5148b180664101e49eca30%2F20261215%2Fbhs%2Fs3%2Faws4_request&X-Amz-Date=20261215T031000Z&X-Amz-SignedHeaders=host&X-Amz-Expires=86400&X-Amz-Signature=c006a034235551ea882df36de8035078011b4f5129e95b3edb2dcd40db3ae73a",
-          "https://charming-glaser.s3.bhs.io.cloud.ovh.net/A6goCb811z?uploadId=Y2U3M2I3OGYtOWI2Zi00OWEwLTg3YzYtN2U1OGI4ZDMzYWJh&partNumber=10&X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=12d9e8c00a5148b180664101e49eca30%2F20261215%2Fbhs%2Fs3%2Faws4_request&X-Amz-Date=20261215T031000Z&X-Amz-SignedHeaders=host&X-Amz-Expires=86400&X-Amz-Signature=b6f63c3f2024f20da0655b0864c5691b67ce43ef4625a822da99567cd7d933e9"
-        ],
-        "etags": {
-          "0": "1d6d2f93d91f5c68ee88587994698d4b",
-          "1": "62ef39b0700964c21a9cfb9b793ccfb9",
-          "2": "a2b5704aad9146d2de1a5e44449026c6",
-          "3": "041fe627ee4ecef5d88b564d4d4e6f61",
-          "4": "9c492efc5467bfc145666b76635f056a",
-          "5": "7c1f240f60fd05813fd51876ae75abf7",
-          "6": "fbdf70dbb19e91d7c9ce094d17ce2a48",
-          "8": "28dd49d92b29a219f93e7844e74ca2b1",
-          "9": "21a9cd5ed8c0c6281e189d31fb74a3e5",
-          "7": "78faa806027c90b749e9d08a13fcdfc6"
-        }
-      },
-      "error": "VikingFile complete HTTP 500: <!DOCTYPE html>\n<html lang=\"en\">\n<head>\n    <meta charset=\"UTF-8\" />\n    <meta name=\"robots\" content=\"noindex,nofollow,noarchive\" />\n    <title>An Error Occurred: Internal Server Error</title>\n    <li",
+      "next_check": "2026-12-16T09:59:18Z",
+      "next_refresh": "2026-12-25T09:48:18Z",
+      "part_cursor": null,
+      "error": "VikingFile Turnstile did not produce a token",
       "fingerprint": null
     }
   ]
