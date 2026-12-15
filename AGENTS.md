@@ -72,6 +72,15 @@ handling details.
   `FILEEVER_NAME_KEY` set, `repair`/`refresh` in later runs can no longer know
   the real filename (it was never stored), so recreated copies are named by
   their pseudonym.
+- **Turnstile per-site behaviour (2026-12-14 verified live):** ZeroFS's widget
+  issues tokens to a stealth browser (patchright + token-poll + at most one
+  checkbox click — hammering the checkbox resets the loop and was the old
+  bug). VikingFile's widget refuses to issue tokens entirely on both local
+  Edge and CI Chrome (invisible mode, checkbox unreachable, 180 s patience
+  tested) — for VikingFile the reliable path is solver-API injection
+  (`CAPSOLVER_API_KEY` / `TWOCAPTCHA_API_KEY`, opt-in paid, injects via the
+  page's global `cloudflareCallback`). CI retest with the no-hammering code
+  is still pending.
 - ZeroFS free retention = 15 days inactive, VikingFile = 15 days without
   download; `next_refresh` (default 10 days) triggers a same-host re-upload.
   A 1-byte Range **does** count as activity (verified: ZeroFS page counter went

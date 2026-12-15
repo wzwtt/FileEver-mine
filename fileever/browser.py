@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urljoin
 
+from . import progress
+from . import solvers
 from .errors import Challenge, NotFound
 from .http import DEFAULT_UA, cookie_header
 
@@ -103,6 +105,9 @@ class BrowserMinter:
                 }
                 if not self.headless:
                     kwargs["no_viewport"] = True
+                proxy = self.config.proxy()
+                if proxy:
+                    kwargs["proxy"] = {"server": proxy}
                 self._ctx = self._pw.chromium.launch_persistent_context(**kwargs)
                 self._channel_used = channel
                 return
@@ -197,6 +202,7 @@ class BrowserMinter:
         ready: Callable[[], bool],
         timeout_seconds: float = 60.0,
         click_interval: float = 1.2,
+        do_click: bool = True,
     ) -> bool:
         deadline = time.time() + timeout_seconds
         while time.time() < deadline:
@@ -205,10 +211,11 @@ class BrowserMinter:
                     return True
             except Exception:
                 pass
-            try:
-                self._click_turnstile(page)
-            except Exception:
-                pass
+            if do_click:
+                try:
+                    self._click_turnstile(page)
+                except Exception:
+                    pass
             try:
                 page.wait_for_timeout(int(click_interval * 1000))
             except Exception:
@@ -225,6 +232,122 @@ class BrowserMinter:
             timeout_seconds=timeout_seconds,
             click_interval=0.8,
         )
+
+    # ------------------------------------------------------------------
+    # Turnstile widget handling (per-page tokens: ZeroFS / VikingFile)
+    #
+    # Community rules that matter: poll the token, do NOT hammer the
+    # checkbox (repeated clicks reset the verification loop), click at
+    # most once, and wait patiently (widgets can take 30-90 s on
+    # datacenter IPs). Optional solver-API injection as fallback.
+    # ------------------------------------------------------------------
+
+    def _eval_main_world(self, page, expression: str, arg=None):
+        """Evaluate in the page main world (site globals) with a fallback."""
+        try:
+            return page.evaluate(expression, arg, isolated_context=False)
+        except TypeError:
+            try:
+                return page.evaluate(expression, arg)
+            except Exception:
+                return None
+        except Exception:
+            return None
+
+    def _turnstile_token(self, page) -> str:
+        """Read the widget token from the site DOM (shared across worlds)."""
+        try:
+            return page.evaluate(
+                "() => { const el = document.querySelector("
+                "'input[name=\"cf-turnstile-response\"], textarea[name=\"cf-turnstile-response\"]');"
+                " return el ? (el.value || '') : ''; }"
+            ) or ""
+        except Exception:
+            return ""
+
+    def _click_turnstile_checkbox_once(self, page) -> bool:
+        """One click on the widget checkbox; patchright reads the closed
+        shadow DOM, so get_by_role('checkbox') works inside the CF frame."""
+        try:
+            for frame in page.frames:
+                if "challenges.cloudflare.com" not in (frame.url or ""):
+                    continue
+                try:
+                    loc = frame.get_by_role("checkbox")
+                    if loc.count() > 0:
+                        loc.first.click(timeout=3000)
+                        return True
+                except Exception:
+                    continue
+        except Exception:
+            pass
+        try:
+            for sel in (".cf-turnstile", "iframe[src*='challenges.cloudflare.com']"):
+                loc = page.locator(sel)
+                if loc.count() > 0:
+                    loc.first.click(timeout=3000)
+                    return True
+        except Exception:
+            pass
+        return False
+
+    def _wait_turnstile_token(self, page, timeout_seconds: float = 90.0, click_after: float = 5.0) -> str:
+        started = time.time()
+        clicked = False
+        while time.time() - started < timeout_seconds:
+            token = self._turnstile_token(page)
+            if token:
+                return token
+            if not clicked and time.time() - started >= click_after:
+                clicked = self._click_turnstile_checkbox_once(page)
+            try:
+                page.wait_for_timeout(1000)
+            except Exception:
+                time.sleep(1.0)
+        return self._turnstile_token(page)
+
+    def _inject_turnstile_token(self, page, token: str) -> None:
+        """Insert a solver token and fire the site callback when exposed."""
+        self._eval_main_world(
+            page,
+            """(t) => {
+                let ok = false;
+                document.querySelectorAll(
+                    'input[name="cf-turnstile-response"], textarea[name="cf-turnstile-response"]'
+                ).forEach((el) => { el.value = t; ok = true; });
+                return ok;
+            }""",
+            token,
+        )
+        # ZeroFS/VikingFile wire their callback as a global function.
+        self._eval_main_world(
+            page,
+            """(t) => {
+                if (typeof cloudflareCallback === 'function') { cloudflareCallback(t); return true; }
+                return false;
+            }""",
+            token,
+        )
+
+    def _solve_turnstile(self, page, timeout_seconds: float = 90.0) -> None:
+        """Free path first (token poll + single click), then solver injection."""
+        token = self._wait_turnstile_token(page, timeout_seconds=timeout_seconds)
+        if token:
+            return
+        if not solvers.solver_configured():
+            return
+        html = ""
+        try:
+            html = page.content() or ""
+        except Exception:
+            pass
+        sitekey = solvers.extract_sitekey(html)
+        if not sitekey:
+            return
+        progress.echo(f"[solver] requesting Turnstile token for {sitekey[:12]}...")
+        token = solvers.get_turnstile_token(sitekey, page.url)
+        if token:
+            self._inject_turnstile_token(page, token)
 
     def _headers_from_page(self, page) -> dict[str, str]:
         headers = {"Referer": page.url}
@@ -325,13 +448,15 @@ class BrowserMinter:
             response = page.goto(f"https://zerofs.link/f/{file_id}/", wait_until="domcontentloaded", timeout=self.timeout_ms)
             if response is not None and response.status in (404, 410):
                 raise NotFound(f"ZeroFS file {file_id} not found")
+            self._solve_turnstile(page, timeout_seconds=90.0)
             ready = self._wait_for(
                 page,
                 lambda: (
                     page.locator("#download-btn").count() > 0
                     and not page.locator("#download-btn").first.is_disabled()
                 ),
-                timeout_seconds=75.0,
+                timeout_seconds=45.0,
+                do_click=False,
             )
             if not ready:
                 raise Challenge("ZeroFS Turnstile did not enable the download button")
@@ -370,12 +495,64 @@ class BrowserMinter:
             except Exception:
                 pass
 
+    def _event(self, message: str) -> None:
+        """Lifecycle event for CI logs (evidence, not guesses)."""
+        progress.echo(f"[vikingfile {time.strftime('%H:%M:%S')}] {message}")
+
+    def _raw_click_checkbox(self, page, box: dict) -> None:
+        """One human-like raw click at the checkbox centre.
+
+        Geometry comes from the live element box (never hardcoded). Raw mouse
+        input bypasses locator actionability checks that time out on the
+        animated widget.
+        """
+        cx = box["x"] + box["width"] / 2
+        cy = box["y"] + box["height"] / 2
+        for dx, dy in ((-18, 3), (-8, 1), (-3, 0)):
+            page.mouse.move(cx + dx, cy + dy)
+            page.wait_for_timeout(120)
+        page.mouse.move(cx, cy)
+        page.wait_for_timeout(200)
+        page.mouse.down()
+        page.wait_for_timeout(130)
+        page.mouse.up()
+
     def mint_vikingfile(self, file_id: str) -> DirectLink:
         page = self._new_page()
         try:
             response = page.goto(f"https://vikingfile.com/f/{file_id}", wait_until="domcontentloaded", timeout=self.timeout_ms)
             if response is not None and response.status in (404, 410):
                 raise NotFound(f"VikingFile file {file_id} not found")
+            self._event("page loaded")
+            # Early interaction: the widget's interactive window is early and
+            # short; a late click lands on a post-auto-verify, locked checkbox
+            # (evidence: zero visual response on every late click). Poll for the
+            # CF frame and click its checkbox the instant it renders; one click
+            # per frame instance; a rebuilt frame gets one more. Token polling
+            # continues across rebuilds.
+            clicked: set[str] = set()
+            token = ""
+            deadline = time.time() + 90.0
+            while time.time() < deadline and not token:
+                for frame in [f for f in page.frames if "challenges.cloudflare.com" in (f.url or "")]:
+                    if frame.url in clicked:
+                        continue
+                    box = None
+                    try:
+                        box = frame.get_by_role("checkbox").first.bounding_box(timeout=400)
+                    except Exception:
+                        box = None
+                    if box:
+                        clicked.add(frame.url)
+                        self._raw_click_checkbox(page, box)
+                        self._event(f"clicked checkbox (frame {frame.url[:36]})")
+                token = self._turnstile_token(page)
+                if token:
+                    break
+                page.wait_for_timeout(250)
+            if not token:
+                raise Challenge("VikingFile Turnstile did not produce a token")
+            self._event("token received")
             ready = self._wait_for(
                 page,
                 lambda: bool(page.evaluate(
@@ -384,7 +561,8 @@ class BrowserMinter:
                         return !!(a && a.href && !a.classList.contains('hidden'));
                     }"""
                 )),
-                timeout_seconds=75.0,
+                timeout_seconds=45.0,
+                do_click=False,
             )
             if not ready:
                 raise Challenge("VikingFile Turnstile did not produce a download link")

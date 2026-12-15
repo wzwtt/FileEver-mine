@@ -391,8 +391,8 @@ Environment overrides: `FILEEVER_DATA_DIR`, `FILEEVER_CONFIG`,
 | Symptom | Meaning | Fix |
 |---|---|---|
 | `status: unknown` everywhere | Cloudflare blocked the browser | usually clears next run; check `mint HOST ID` |
-| `VikingFile Turnstile did not produce a download link` | widget didn't solve in 75 s | retry; try the other browser channel |
-| `Buzzheavier challenge during token step (HTTP 403)` | CF is hostile to your IP | retry later, or set `FILEEVER_PROXY` |
+| `VikingFile Turnstile did not produce a download link` | VikingFile's widget refuses to issue tokens on many IPs (invisible mode — nothing to click) | set `CAPSOLVER_API_KEY` or `TWOCAPTCHA_API_KEY` (opt-in paid solver, ~$1/1000 solves); the token is injected via the page's own callback |
+| `Buzzheavier challenge during token step (HTTP 403)` | CF is hostile to your IP | retry later, set `FILEEVER_PROXY` (now also applied to the browser), or a solver key |
 | `patchright/playwright is not installed` | missing dep | `pip install patchright` |
 | `No usable Chrome/Edge channel` | no system browser | install Chrome or Edge |
 | upload restarts from 0 | host expired the session | expected; the cursor was discarded safely |
