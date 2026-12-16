@@ -6,7 +6,7 @@
   "sample_hash": "v2:b81b49ffe499359e6c59c7085f74c9389b511647379f8f856cf1f7aed044909f",
   "quorum": 3,
   "created_at": "2026-12-14T07:57:59Z",
-  "updated_at": "2026-12-16T05:49:56Z",
+  "updated_at": "2026-12-16T17:03:20Z",
   "notes": "",
   "copies": [
     {
@@ -41,15 +41,15 @@
     },
     {
       "host": "vikingfile",
-      "id": "qc3MrGXFHh",
+      "id": "dPM7m4O3nP",
       "url": "",
       "read_mode": "browser",
       "status": "unknown",
       "size": 238591028,
-      "last_checked": "2026-12-16T05:49:41Z",
+      "last_checked": "2026-12-16T17:03:02Z",
       "last_ok": null,
-      "next_check": "2026-12-17T05:49:41Z",
-      "next_refresh": "2026-12-26T05:43:30Z",
+      "next_check": "2026-12-17T17:03:02Z",
+      "next_refresh": "2026-12-26T16:56:51Z",
       "part_cursor": null,
       "error": "VikingFile Turnstile did not produce a token",
       "fingerprint": null
