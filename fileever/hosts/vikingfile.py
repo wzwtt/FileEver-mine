@@ -51,6 +51,8 @@ class VikingFileAdapter(HostAdapter):
                 if length <= 0:
                     raise UploadError(f"VikingFile invalid part {index}")
                 chunk = source.read(offset, length)
+                if len(chunk) != length:
+                    raise UploadError("Short source read")
                 last_error: Exception | None = None
                 for attempt in range(1, 4):
                     try:

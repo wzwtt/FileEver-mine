@@ -41,19 +41,18 @@ class Ledger:
             return records
         for path in sorted(self.files_dir.rglob("*.json")):
             data = read_json(path)
-            if data:
-                try:
-                    records.append(FileRecord.from_dict(data))
-                except Exception:
-                    continue
+            if not data or data.get("key") != path.stem:
+                raise ValueError("invalid ledger record or mismatched file key")
+            records.append(FileRecord.from_dict(data))
         return records
 
     def save(self, record: FileRecord, changes_dir: str | Path | None = None) -> Path:
         record.updated_at = iso()
         path = self.path_for(record.key)
-        atomic_write_json(path, record.to_dict())
+        payload = record.to_dict()
+        atomic_write_json(path, payload)
         if changes_dir:
-            atomic_write_json(Path(changes_dir) / f"{record.key}.json", record.to_dict())
+            atomic_write_json(Path(changes_dir) / f"{record.key}.json", payload)
         return path
 
     def delete(self, key: str) -> None:
@@ -157,12 +156,9 @@ class Ledger:
             return 0
         for path in source.glob("*.json"):
             data = read_json(path)
-            if not data:
-                continue
-            try:
-                record = FileRecord.from_dict(data)
-            except Exception:
-                continue
+            if not data or data.get("key") != path.stem:
+                raise ValueError("invalid batch record or mismatched file key")
+            record = FileRecord.from_dict(data)
             self.save(record)
             changed += 1
         return changed

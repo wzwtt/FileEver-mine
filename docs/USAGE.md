@@ -149,9 +149,9 @@ Copy statuses you may see:
 | Status | Meaning | What happens next |
 |---|---|---|
 | `ok` | readable, size verified, Range probe passed | nothing |
-| `unknown` | Cloudflare/network got in the way (403/429/5xx, browser failed) | re-checked next run; **never** repaired on this alone |
-| `missing` | the host explicitly said 404/410 | repaired from a healthy peer |
-| `repair_failed` | an upload attempt failed | retried next run; resume from last part |
+| `unknown` | Cloudflare/network got in the way (403/429/5xx, browser failed) | re-checked when due; **never** repaired on this alone |
+| `missing` | two consecutive explicit 404/410 responses | repaired from a healthy peer |
+| `repair_failed` | upload failed or sample mismatched | resume when due if no ID exists, otherwise verify the same ID |
 | `superseded` / `lost` | historical / every copy gone | informational only |
 
 ### Push the ledger
@@ -168,10 +168,21 @@ remaining copies (or press *Run workflow* to trigger it immediately).
 
 ### Interrupted uploads resume
 
-Every completed part is persisted (`part_cursor`). If the transfer dies —
-laptop sleep, network drop, 6-hour CI limit — run the **same `add` command
-again**: it skips the parts the host already accepted and continues. Only if
-the host expired the upload session does it restart from byte 0.
+Set the same random `FILEEVER_NAME_KEY` locally and in Actions secrets before
+adding files. FileEver encrypts upload credentials in each saved `part_cursor`.
+Without the key, sensitive checkpoints are omitted and interrupted transfers
+restart from byte zero. An expired upload session also requires a fresh start.
+Run the same `add` command to resume a local upload. A hard runner failure
+before artifact collection can lose progress since the last committed cursor.
+
+### Health reporting
+
+`python -m fileever status --health` returns 1 if any file is below quorum.
+The sync workflow checks health after committing changes, including on idle
+runs. The summary omits filenames and direct links. A degraded result can
+persist while a copy waits for its next check. A first 404/410 is retried
+after one day. Network or browser failures reset the confirmation count.
+Refresh keeps the existing ID until the replacement passes verification.
 
 ---
 

@@ -91,7 +91,7 @@ Repair missing copies:
 python -m fileever repair --limit 5
 ```
 
-Interrupted uploads resume: large transfers record per-part progress in the
+With `FILEEVER_NAME_KEY` set, transfers record encrypted per-part progress in the
 ledger (`part_cursor`). If a job dies mid-upload (6-hour Actions limit, network
 drop), the next run skips the parts the host already accepted and continues. If
 the host expired the upload session in the meantime, the stale cursor is
@@ -129,7 +129,7 @@ Copy statuses:
 
 - `ok` — readable, size verified, Range probe succeeded.
 - `unknown` — challenge/network error; retry, never repair on this alone.
-- `missing` — explicit 404/410.
+- `missing` — two consecutive explicit 404/410 responses.
 - `repair_failed` — an upload attempt failed; retry next run.
 - `superseded` / `lost` — historical or all copies gone.
 

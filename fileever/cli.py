@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -82,7 +83,7 @@ def _select_copies(records, args):
                 from .util import is_due
                 if not is_due(copy.next_check):
                     continue
-            if copy.status in ("superseded", "lost"):
+            if not copy.id or copy.status in ("superseded", "lost"):
                 continue
             if args.keepalive and copy.status != OK:
                 continue
@@ -233,20 +234,46 @@ def cmd_sync(args) -> int:
         payload = json.loads(Path(args.batch_file).read_text(encoding="utf-8"))
         keys = payload.get("keys") if isinstance(payload, dict) else payload
     else:
-        keys = due_keys(ledger.all(), host=args.host)
+        keys = due_keys(ledger.all(), host=args.host, enabled=config.enabled_hosts())
     if args.limit:
         keys = keys[: args.limit]
     with FileEverService(config, ledger, changes_dir=args.changes_dir) as service:
         changed = service.sync(keys, host=args.host)
-    data = {"processed": len(keys), "changed": [r.key for r in changed]}
+    health = [health_row(record) for key in keys if (record := ledger.load(key))]
+    data = {"processed": len(keys), "changed": [r.key for r in changed], "health": health}
     _print(data if args.json else f"processed {len(keys)} files, changed {len(changed)}", args.json)
     return 0
+
+
+def health_row(record):
+    return {"key": record.key, "ok": record.ok_count, "quorum": record.quorum,
+            "copies": {c.host: c.status for c in record.copies},
+            "refresh_pending": [c.host for c in record.copies if c.pending_id or (c.status == OK and c.error)]}
+
+
+def report_health(records):
+    degraded = [r for r in records if r.needs_repair]
+    critical = sum(r.ok_count == 0 for r in records)
+    summary = (f"{len(records)} files, {len(degraded)} below quorum, "
+               f"{critical} with no verified copy")
+    print(("::error::" if degraded else "") + summary)
+    rows = [health_row(r) for r in records if r.needs_repair or any(c.error or c.pending_id for c in r.copies)]
+    for row in rows[:100]:
+        print(json.dumps(row))
+    if path := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(path, "a", encoding="utf-8") as output:
+            print("### FileEver health", summary, sep="\n\n", file=output)
+            for row in rows[:100]:
+                print("    " + json.dumps(row), file=output)
+    return 1 if degraded else 0
 
 
 def cmd_status(args) -> int:
     config = _config(args)
     ledger = _ledger(config, args)
     records = ledger.all()
+    if args.health:
+        return report_health(records)
     if args.json:
         _print([
             {
@@ -271,7 +298,7 @@ def cmd_status(args) -> int:
 def cmd_plan(args) -> int:
     config = _config(args)
     ledger = _ledger(config, args)
-    keys = due_keys(ledger.all(), host=args.host)
+    keys = due_keys(ledger.all(), host=args.host, enabled=config.enabled_hosts())
     if args.limit:
         keys = keys[: args.limit]
     batches = plan_batches(keys, args.batch_size or config.batch_size)
@@ -384,6 +411,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("status", help="Show ledger status")
     p.add_argument("--json", action="store_true")
+    p.add_argument("--health", action="store_true", help="Report health without filenames, exit 1 below quorum")
     p.set_defaults(func=cmd_status)
 
     p = sub.add_parser("plan", help="Build due batches for Actions matrix")

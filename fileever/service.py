@@ -2,19 +2,20 @@ from __future__ import annotations
 
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Iterable
-
-import httpx
 
 from . import progress
 from .browser import BrowserMinter, DirectLink
 from .config import Config
-from .errors import Challenge, FileEverError, NotFound, RangeNotSupported, SessionExpired, Transient, UploadError
+from .cursor import unseal
+from .errors import Challenge, NotFound, SessionExpired, Transient, UploadError
 from .hosts import HttpSource, LocalSource, get_adapter
-from .http import head_size, make_client, probe_range, sample_from_http, sample_windows_from_http
-from .anon import is_redacted, ledger_name, sample_matches, tag_sample, upload_pseudonym
+from .http import make_client, probe_range, sample_windows_from_http
+from .anon import ledger_name, sample_matches, tag_sample, upload_pseudonym
 from .ledger import Ledger
+from .queue import can_upload
 from .models import Copy, FileRecord, LOST, MISSING, OK, REPAIR_FAILED, SUPERSEDED, UNKNOWN
 from .util import add_days, iso
 
@@ -81,7 +82,12 @@ class FileEverService:
         record = self.ledger.add_local(source_path, name=name, quorum=self.config.quorum, notes=notes)
         targets = list(hosts) if hosts else self._add_targets()
         for host in targets:
-            self._upload_local(record, host, source_path, verify=verify)
+            existing = record.copy_for(host)
+            if existing and existing.id and existing.status != MISSING:
+                if verify and existing.status != OK:
+                    self.check_copy(record, existing)
+            else:
+                self._upload_local(record, host, source_path, verify=verify)
             self.ledger.save(record, self.changes_dir)
         self.ledger.rebuild_manifest()
         return record
@@ -103,10 +109,10 @@ class FileEverService:
         try:
             result = self._do_upload(record, copy, adapter, LocalSource(path), record.size)
         except Challenge as exc:
-            self._set_copy(record, host, status=UNKNOWN, error=str(exc))
+            self._set_copy(record, host, status=UNKNOWN, error=type(exc).__name__)
             return
         except Exception as exc:  # noqa: BLE001 - keep other hosts going
-            self._set_copy(record, host, status=REPAIR_FAILED, error=str(exc))
+            self._set_copy(record, host, status=REPAIR_FAILED, error=type(exc).__name__)
             return
         self._finish_upload(record, copy, result, verify=verify)
 
@@ -132,6 +138,15 @@ class FileEverService:
     def _save_part_cursor(self, record: FileRecord, copy: Copy, state: dict | None) -> None:
         """Persist per-part progress so a later run can resume the transfer."""
         with self._cursor_lock:
+            # Concurrent workers may deliver an older snapshot after a newer one.
+            previous = copy.part_cursor or {}
+            if state and previous.get("upload_id") == state.get("upload_id") and (
+                previous.get("completion_token") == state.get("completion_token")
+            ):
+                if len(previous.get("done", [])) > len(state.get("done", [])):
+                    return
+                if len(previous.get("etags", {})) > len(state.get("etags", {})):
+                    return
             copy.part_cursor = state
             record.upsert_copy(copy)
             self.ledger.save(record, self.changes_dir)
@@ -160,7 +175,7 @@ class FileEverService:
                 source,
                 self._upload_name(record),
                 size,
-                cursor=copy.part_cursor,
+                cursor=unseal(copy.part_cursor, record.key, copy.host),
                 on_progress=lambda state: self._save_part_cursor(record, copy, state),
                 progress_cb=_pcb,
             )
@@ -176,22 +191,20 @@ class FileEverService:
         copy.id = result.id
         copy.url = result.url
         copy.read_mode = "browser"
-        copy.status = OK if verify else UNKNOWN
+        copy.status = UNKNOWN
+        copy.missing_hits = 0
         copy.size = result.size
-        copy.last_checked = iso()
-        copy.last_ok = iso() if verify else None
-        copy.next_check = add_days(iso(), self.config.check_interval_days) if verify else iso()
+        copy.last_checked = None
+        copy.last_ok = None
+        copy.next_check = iso()
         copy.next_refresh = add_days(iso(), self.config.refresh_interval_days)
         copy.error = None
         copy.fingerprint = None
         record.upsert_copy(copy)
-        # Verify readability immediately; a successful upload does not prove the
-        # browser can mint a working direct link for this host.
+        self.ledger.save(record, self.changes_dir)
         if verify:
-            try:
-                self.check_copy(record, copy)
-            except Exception:
-                pass
+            self.check_copy(record, copy)
+            self.ledger.save(record, self.changes_dir)
 
     def adopt(
         self,
@@ -207,6 +220,13 @@ class FileEverService:
         host): mint the page once to learn name/size, write the record, then let
         the normal repair flow fill the other hosts from this source.
         """
+        existing = self.ledger.find_by_host_id(host, file_id)
+        if existing:
+            self.check_copy(existing, existing.copy_for(host))
+            if repair:
+                self.repair_file(existing)
+            self.ledger.save(existing, self.changes_dir)
+            return existing
         link = self._mint(host, file_id)
         final_size = int(size or link.size or 0)
         final_name = name or link.name or file_id
@@ -217,12 +237,6 @@ class FileEverService:
             quorum=self.config.quorum,
         )
         record.plain_name = final_name
-        if final_size > 0:
-            try:
-                first, last = sample_windows_from_http(self.client, link.url, final_size, link.headers)
-                record.sample_hash = tag_sample(first, last)
-            except Exception:
-                pass
         copy = Copy(
             host=host,
             id=file_id,
@@ -235,14 +249,6 @@ class FileEverService:
         record.upsert_copy(copy)
         self.ledger.save(record, self.changes_dir)
         self.check_copy(record, copy)
-        if not record.size and copy.size:
-            record.size = copy.size
-        if record.size and not record.sample_hash:
-            try:
-                first, last = sample_windows_from_http(self.client, link.url, record.size, link.headers)
-                record.sample_hash = tag_sample(first, last)
-            except Exception:
-                pass
         self.ledger.save(record, self.changes_dir)
         if repair:
             self.repair_file(record)
@@ -273,73 +279,47 @@ class FileEverService:
     # ------------------------------------------------------------------
 
     def check_copy(self, record: FileRecord, copy: Copy) -> Copy:
-        adapter = get_adapter(copy.host, self.config)
+        if not copy.id:
+            return copy
+        copy.last_checked = iso()
+        copy.next_check = add_days(iso(), 1)
         try:
-            if copy.host == "vikingfile" and hasattr(adapter, "exists"):
-                info = adapter.exists(copy.id)
-                if not info:
-                    raise NotFound("VikingFile check-file says missing")
             link = self._mint(copy.host, copy.id)
-            size = self._verify_link(record, link)
+            size = probe_range(self.client, link.url, link.headers)
+            if not size or (record.size and size != record.size):
+                raise Transient("size mismatch or unavailable")
+            record.size = copy.size = size
+            if not record.sample_hash:
+                windows = sample_windows_from_http(self.client, link.url, size, link.headers)
+                record.sample_hash = tag_sample(*windows)
+            elif not self._sample_ok(record, link):
+                copy.status = REPAIR_FAILED
+                copy.error = "sample mismatch"
+                record.upsert_copy(copy)
+                return copy
             copy.status = OK
-            copy.size = size
-            if not record.size:
-                record.size = size
-            copy.last_checked = iso()
+            copy.missing_hits = 0
             copy.last_ok = iso()
             copy.next_check = add_days(iso(), self.config.check_interval_days)
             if not copy.next_refresh:
                 copy.next_refresh = add_days(iso(), self.config.refresh_interval_days)
             copy.error = None
             copy.fingerprint = link.fingerprint
-        except NotFound as exc:
-            copy.status = MISSING
-            copy.last_checked = iso()
-            copy.error = str(exc)
-            copy.next_check = add_days(iso(), 1)
-        except Challenge as exc:
+        except NotFound:
+            self._link_cache.pop((copy.host, copy.id), None)
+            copy.missing_hits += 1
+            copy.status = MISSING if copy.missing_hits >= 2 else UNKNOWN
+            copy.error = "HTTP 404/410 confirmed" if copy.status == MISSING else "HTTP 404/410 awaiting confirmation"
+            if copy.status == MISSING:
+                copy.next_check = iso()
+        except Exception as exc:
+            self._link_cache.pop((copy.host, copy.id), None)
+            copy.missing_hits = 0
             copy.status = UNKNOWN
-            copy.last_checked = iso()
-            copy.error = str(exc)
-            copy.next_check = add_days(iso(), 1)
-        except (Transient, httpx.HTTPError) as exc:
-            copy.status = UNKNOWN
-            copy.last_checked = iso()
-            copy.error = str(exc)
-            copy.next_check = add_days(iso(), 1)
-        except FileEverError as exc:
-            copy.status = UNKNOWN
-            copy.last_checked = iso()
-            copy.error = str(exc)
-            copy.next_check = add_days(iso(), 1)
+            copy.error = f"verification unavailable ({type(exc).__name__})"
         record.upsert_copy(copy)
-        detail = f" ({copy.error})" if copy.error else ""
-        progress.echo(f"[{copy.host}] check {copy.id[:10]}: {copy.status}{detail}")
+        progress.echo(f"[{copy.host}] check: {copy.status}")
         return copy
-
-    def _verify_link(self, record: FileRecord, link: DirectLink) -> int:
-        size = link.size
-        try:
-            probed = probe_range(self.client, link.url, link.headers)
-            if probed is not None:
-                size = probed
-        except (Challenge, NotFound):
-            raise
-        except Exception:
-            # Fall back to HEAD only when GET+Range itself did not answer.
-            try:
-                head = head_size(self.client, link.url, link.headers)
-                if head is not None:
-                    size = head
-            except (Challenge, NotFound):
-                raise
-            except Exception:
-                pass
-        if size is None:
-            size = record.size
-        if record.size and size and size != record.size:
-            raise Transient(f"size mismatch: host={size}, ledger={record.size}")
-        return int(size or record.size)
 
     def keepalive_copy(self, record: FileRecord, copy: Copy) -> Copy:
         return self.check_copy(record, copy)
@@ -351,99 +331,73 @@ class FileEverService:
     def repair_file(self, record: FileRecord, hosts: Iterable[str] | None = None) -> FileRecord:
         targets = list(hosts) if hosts else self.config.enabled_hosts()
         if record.size <= 0:
-            record.notes = (record.notes + " size unknown; cannot repair").strip()
+            if "size unknown; cannot repair" not in record.notes:
+                record.notes = (record.notes + " size unknown; cannot repair").strip()
             self.ledger.save(record, self.changes_dir)
             return record
-        source_link: DirectLink | None = None
-        for candidate in sorted(record.ok_copies, key=lambda c: c.last_ok or "", reverse=True):
-            try:
-                link = self._mint(candidate.host, candidate.id)
-                if record.sample_hash and not self._sample_ok(record, link):
-                    continue
-                source_link = link
-                break
-            except Exception:
-                continue
-        if source_link is None:
-            # No readable source. If every copy is missing, record the fact; do not
-            # invent a copy. The caller can alert or add the file again.
-            if record.copies and all(c.status in (MISSING, LOST) for c in record.copies):
-                for c in record.copies:
-                    c.status = LOST
-                self.ledger.save(record, self.changes_dir)
+        if record.copies and all(c.status in (MISSING, LOST) and not c.pending_id for c in record.copies):
+            for c in record.copies:
+                c.status = LOST
+            self.ledger.save(record, self.changes_dir)
             return record
-
+        targets = [h for h in targets if can_upload(record.copy_for(h))]
+        if not targets or not record.needs_repair:
+            return record
+        for candidate in sorted(record.ok_copies, key=lambda c: c.last_ok or "", reverse=True):
+            self.check_copy(record, candidate)
+            self.ledger.save(record, self.changes_dir)
+            if candidate.status == OK:
+                source_link = self._mint(candidate.host, candidate.id)
+                break
+        else:
+            return record
         source = HttpSource(self.client, source_link.url, record.size, source_link.headers)
         for host in targets:
-            existing = record.copy_for(host)
-            if existing and existing.status == OK:
-                continue
-            adapter = get_adapter(host, self.config)
-            copy = existing or Copy(host=host, id="", url="", status=UNKNOWN)
-            try:
-                result = self._do_upload(record, copy, adapter, source, record.size)
-            except Challenge as exc:
-                self._set_copy(record, host, status=UNKNOWN, error=str(exc))
-                continue
-            except Exception as exc:  # noqa: BLE001
-                self._set_copy(record, host, status=REPAIR_FAILED, error=str(exc))
-                continue
-            self._finish_upload(record, copy, result, verify=False)
-            if record.sample_hash:
-                try:
-                    target_link = self._mint(host, result.id)
-                    if not self._sample_ok(record, target_link):
-                        copy.status = REPAIR_FAILED
-                        copy.error = "sample mismatch after upload"
-                except Exception as exc:  # noqa: BLE001
-                    copy.status = REPAIR_FAILED
-                    copy.error = f"sample check failed: {exc}"
-            if copy.status != REPAIR_FAILED:
-                copy.status = OK
-                copy.last_ok = iso()
+            if not record.needs_repair:
+                break
+            copy = record.copy_for(host) or Copy(host=host, id="")
+            copy.id = copy.url = ""
+            copy.missing_hits = 0
+            copy.status = REPAIR_FAILED
             record.upsert_copy(copy)
-            if copy.status == OK:
-                try:
-                    self.check_copy(record, copy)
-                except Exception:
-                    pass
-            self.ledger.save(record, self.changes_dir)
+            try:
+                result = self._do_upload(record, copy, get_adapter(host, self.config), source, record.size)
+            except Exception as exc:
+                self._set_copy(record, host, status=REPAIR_FAILED, error=f"upload failed ({type(exc).__name__})")
+                self.ledger.save(record, self.changes_dir)
+                continue
+            self._finish_upload(record, copy, result)
         return record
 
     def refresh_copy(self, record: FileRecord, copy: Copy) -> Copy:
-        """Re-upload to the same host before a free-tier retention deadline."""
-        try:
-            source_link = self._mint(copy.host, copy.id)
-        except Exception as exc:  # noqa: BLE001
-            copy.error = f"refresh source unavailable: {exc}"
-            return copy
-        if record.sample_hash:
-            try:
-                if not self._sample_ok(record, source_link):
-                    copy.error = "refresh source sample mismatch"
-                    copy.next_refresh = add_days(iso(), 1)
-                    return copy
-            except Exception as exc:  # noqa: BLE001
-                copy.error = f"refresh sample check failed: {exc}"
-                copy.next_refresh = add_days(iso(), 1)
+        """Keep the old ID until its replacement passes size and sample checks."""
+        copy.next_refresh = add_days(iso(), 1)
+        if not copy.pending_id:
+            if copy.status != OK or self.check_copy(record, copy).status != OK:
                 return copy
-        adapter = get_adapter(copy.host, self.config)
-        source = HttpSource(self.client, source_link.url, record.size, source_link.headers)
-        try:
-            result = self._do_upload(record, copy, adapter, source, record.size)
-        except Exception as exc:  # noqa: BLE001
-            copy.error = f"refresh upload failed: {exc}"
-            copy.next_refresh = add_days(iso(), 1)
-            return copy
-        copy.id = result.id
-        copy.url = result.url
-        copy.status = OK
-        copy.last_checked = iso()
-        copy.last_ok = iso()
-        copy.next_check = add_days(iso(), self.config.check_interval_days)
-        copy.next_refresh = add_days(iso(), self.config.refresh_interval_days)
-        copy.error = None
-        self.check_copy(record, copy)
+            link = self._mint(copy.host, copy.id)
+            source = HttpSource(self.client, link.url, record.size, link.headers)
+            try:
+                result = self._do_upload(record, copy, get_adapter(copy.host, self.config), source, record.size)
+            except Exception as exc:
+                copy.error = f"refresh upload failed ({type(exc).__name__})"
+                return copy
+            copy.pending_id = result.id
+            self.ledger.save(record, self.changes_dir)
+        pending = Copy(host=copy.host, id=copy.pending_id,
+                       url=self._public_url(copy.host, copy.pending_id),
+                       missing_hits=copy.pending_hits)
+        self.check_copy(replace(record, copies=[]), pending)
+        copy.pending_hits = pending.missing_hits
+        if pending.status == OK:
+            record.upsert_copy(pending)
+            return pending
+        if pending.status in (MISSING, REPAIR_FAILED):
+            copy.pending_id = None
+            copy.pending_hits = 0
+        copy.error = f"refresh pending: {pending.error}"
+        if _due(copy.next_check):
+            self.check_copy(record, copy)
         return copy
 
     # ------------------------------------------------------------------
@@ -455,26 +409,22 @@ class FileEverService:
         for key in keys:
             record = self.ledger.load(key)
             if not record:
-                continue
+                raise ValueError("planned record missing from ledger")
             before = record.to_dict()
-            if record.needs_repair:
-                self.repair_file(record)
+            targets = [h for h in self.config.enabled_hosts() if not host or host == h]
             for copy in list(record.copies):
-                if host and copy.host != host:
+                if copy.host not in targets or not copy.id or copy.status in (SUPERSEDED, LOST):
                     continue
-                if copy.status in (SUPERSEDED, LOST):
-                    continue
-                if copy.status == MISSING:
-                    continue
-                if copy.next_refresh and _due(copy.next_refresh):
+                if (copy.status == OK or copy.pending_id) and copy.next_refresh and _due(copy.next_refresh):
                     self.refresh_copy(record, copy)
-                elif not copy.next_check or _due(copy.next_check):
+                elif copy.status != MISSING and _due(copy.next_check):
                     self.check_copy(record, copy)
-                elif copy.status == UNKNOWN:
-                    self.check_copy(record, copy)
+            if targets and record.needs_repair:
+                self.repair_file(record, targets)
+            if record.to_dict() == before:
+                continue
             self.ledger.save(record, self.changes_dir)
-            if record.to_dict() != before:
-                changed.append(record)
+            changed.append(record)
         self.ledger.rebuild_manifest()
         return changed
 

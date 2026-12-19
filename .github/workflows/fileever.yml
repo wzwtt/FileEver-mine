@@ -33,7 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           cache: 'pip'
@@ -55,18 +55,23 @@ jobs:
 
       - name: Build batches
         id: plan
+        env:
+          LIMIT: ${{ github.event.inputs.limit || '200' }}
+          HOST: ${{ github.event.inputs.host || '' }}
         shell: bash
         run: |
-          LIMIT="${{ github.event.inputs.limit || '200' }}"
-          HOST="${{ github.event.inputs.host || '' }}"
           RESULT=$(python -m fileever --data-dir ../fileever-data plan \
             --limit "$LIMIT" --host "$HOST" --batches-dir batches)
           echo "$RESULT"
           echo "batches=$(echo "$RESULT" | python -c 'import sys,json; print(json.dumps(json.load(sys.stdin)["indices"]))')" >> "$GITHUB_OUTPUT"
 
+      - name: Report health when idle
+        if: steps.plan.outputs.batches == '[]'
+        run: python -m fileever --data-dir ../fileever-data status --health
+
       - name: Upload batch files
         if: steps.plan.outputs.batches != '[]'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: batches
           path: batches/
@@ -91,7 +96,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           cache: 'pip'
@@ -108,24 +113,26 @@ jobs:
           git worktree add --detach ../fileever-data FETCH_HEAD
 
       - name: Download batch plan
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: batches
           path: batches
 
       - name: Run batch
+        env:
+          HOST: ${{ github.event.inputs.host || '' }}
         shell: bash
         run: |
-          xvfb-run -a -s "-screen 0 1280x1024x24" \
+          timeout --kill-after=30s 325m xvfb-run -a -s "-screen 0 1280x1024x24" \
             python -m fileever --data-dir ../fileever-data sync \
             --batch-file "batches/batch-${{ matrix.batch }}.json" \
             --changes-dir changes \
-            --host "${{ github.event.inputs.host || '' }}" \
+            --host "$HOST" \
             --json
 
       - name: Upload changed records
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: changes-${{ matrix.batch }}
           path: changes/
@@ -140,7 +147,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           cache: 'pip'
@@ -154,7 +161,7 @@ jobs:
           git worktree add --detach ../fileever-data FETCH_HEAD
 
       - name: Download changed records
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: changes-*
           merge-multiple: true
@@ -180,3 +187,5 @@ jobs:
             git push origin HEAD:data
           fi
 
+      - name: Report health after persisting changes
+        run: python -m fileever --data-dir ../fileever-data status --health

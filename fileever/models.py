@@ -5,6 +5,7 @@ from typing import Any
 
 from .anon import ledger_name, redaction_key
 from .util import iso
+from .cursor import seal
 
 # Copy status values.
 OK = "ok"
@@ -32,8 +33,11 @@ class Copy:
     part_cursor: dict[str, Any] | None = None
     error: str | None = None
     fingerprint: str | None = None
+    missing_hits: int = 0
+    pending_id: str | None = None
+    pending_hits: int = 0
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self, record_key: str = "") -> dict[str, Any]:
         return {
             "host": self.host,
             "id": self.id,
@@ -45,23 +49,31 @@ class Copy:
             "last_ok": self.last_ok,
             "next_check": self.next_check,
             "next_refresh": self.next_refresh,
-            "part_cursor": self.part_cursor,
+            "part_cursor": seal(self.part_cursor, record_key, self.host),
             "error": self.error,
             "fingerprint": self.fingerprint,
+            "missing_hits": self.missing_hits,
+            "pending_id": self.pending_id,
+            "pending_hits": self.pending_hits,
         }
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Copy":
+        legacy_missing = data.get("status") == MISSING and "missing_hits" not in data
         return cls(
             host=str(data.get("host", "")),
             id=str(data.get("id", "")),
             url=str(data.get("url", "")),
             read_mode=str(data.get("read_mode", "browser")),
-            status=str(data.get("status", UNKNOWN)),
+            # Legacy missing was based on one response. Recheck before replacing.
+            status=UNKNOWN if legacy_missing else str(data.get("status", UNKNOWN)),
+            missing_hits=int(data.get("missing_hits", int(data.get("status") == MISSING))),
+            pending_id=data.get("pending_id"),
+            pending_hits=int(data.get("pending_hits", 0)),
             size=data.get("size"),
             last_checked=data.get("last_checked"),
             last_ok=data.get("last_ok"),
-            next_check=data.get("next_check"),
+            next_check=None if legacy_missing else data.get("next_check"),
             next_refresh=data.get("next_refresh"),
             part_cursor=data.get("part_cursor"),
             error=data.get("error"),
@@ -127,7 +139,7 @@ class FileRecord:
             "created_at": self.created_at,
             "updated_at": self.updated_at,
             "notes": self.notes,
-            "copies": [c.to_dict() for c in self.copies],
+            "copies": [c.to_dict(self.key) for c in self.copies],
         }
 
     @classmethod

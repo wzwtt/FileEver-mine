@@ -151,6 +151,8 @@ class ZeroFSAdapter(HostAdapter):
         if state.get("put_done"):
             return
         chunk = source.read(0, size)
+        if len(chunk) != size:
+            raise UploadError("Short source read")
         put = client.put(state["url"], content=chunk, headers=state["ssec"], timeout=max(self.timeout, 300))
         if put.status_code in (401, 403, 404, 410):
             raise SessionExpired(f"ZeroFS upload rejected (HTTP {put.status_code})")
@@ -176,6 +178,8 @@ class ZeroFSAdapter(HostAdapter):
             if length <= 0:
                 raise UploadError(f"ZeroFS invalid part {index}")
             chunk = source.read(offset, length)
+            if len(chunk) != length:
+                raise UploadError("Short source read")
             url = info if isinstance(info, str) else info.get("url")
             if not url:
                 raise UploadError(f"ZeroFS part {index} has no url")

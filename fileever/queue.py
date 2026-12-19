@@ -8,10 +8,6 @@ from .util import is_due, utcnow
 
 
 def copy_is_due(copy: Copy, now: datetime | None = None) -> bool:
-    if copy.status in (MISSING, REPAIR_FAILED):
-        return True
-    if copy.status == UNKNOWN:
-        return True
     return is_due(copy.next_check, now)
 
 
@@ -65,24 +61,30 @@ def plan_batches(keys: Iterable[str], batch_size: int = 20) -> list[list[str]]:
     return [keys[i:i + batch_size] for i in range(0, len(keys), batch_size)]
 
 
+def can_upload(copy: Copy | None, now: datetime | None = None) -> bool:
+    if copy is None:
+        return True
+    if copy.status in ("lost", "superseded", OK) or copy.pending_id:
+        return False
+    return (not copy.id or copy.status == MISSING) and is_due(copy.next_check, now)
+
+
 def due_keys(
     records: Iterable[FileRecord],
     host: str | None = None,
     now: datetime | None = None,
+    enabled: Iterable[str] = ("buzzheavier", "zerofs", "vikingfile"),
 ) -> list[str]:
-    """Unique file keys with at least one due copy, missing copy, or repair need."""
-    seen: set[str] = set()
-    keys: list[str] = []
-    for record, _ in due_copies(records, host=host, now=now):
-        if record.key not in seen:
-            seen.add(record.key)
-            keys.append(record.key)
-    for record, _ in due_refreshes(records, host=host, now=now):
-        if record.key not in seen:
-            seen.add(record.key)
-            keys.append(record.key)
+    targets = [h for h in enabled if not host or h == host]
+    due = []
     for record in records:
-        if record.needs_repair and record.key not in seen:
-            seen.add(record.key)
-            keys.append(record.key)
-    return keys
+        checks = [c for c in record.copies if c.host in targets and c.id
+                  and (c.pending_id or c.status in (OK, UNKNOWN, REPAIR_FAILED))
+                  and ((c.status != MISSING and is_due(c.next_check, now)) or
+                       ((c.status == OK or c.pending_id) and c.next_refresh and is_due(c.next_refresh, now)))]
+        repair = record.needs_repair and record.ok_count and any(
+            can_upload(record.copy_for(h), now) for h in targets)
+        terminal = record.copies and all(c.status == MISSING and not c.pending_id for c in record.copies)
+        if checks or repair or terminal:
+            due.append((0 if terminal else 1, record.updated_at, record.key))
+    return [key for _, _, key in sorted(due)]

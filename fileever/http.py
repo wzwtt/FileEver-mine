@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import time
 from typing import Any
 
@@ -51,10 +52,22 @@ def read_range(
     """Read an inclusive byte range without buffering a full-body 200 response."""
     req_headers = dict(headers or {})
     req_headers["Range"] = f"bytes={start}-{end}"
+    req_headers["Accept-Encoding"] = "identity"
     with client.stream("GET", url, headers=req_headers) as response:
         status = response.status_code
         if status == 206:
-            return response.read()
+            expected = end - start + 1
+            span = response.headers.get("content-range", "")
+            if not re.fullmatch(fr"bytes {start}-{end}/[0-9]+", span, re.I) or int(span.split("/")[1]) <= end:
+                raise Transient("unexpected Content-Range")
+            body = bytearray()
+            for chunk in response.iter_bytes(65536):
+                if len(body) + len(chunk) > expected:
+                    raise Transient("oversized range")
+                body.extend(chunk)
+            if len(body) != expected:
+                raise Transient("truncated range")
+            return bytes(body)
         if status == 200:
             if start == 0 and end == 0:
                 for chunk in response.iter_bytes(1):
@@ -101,6 +114,7 @@ def probe_range(client: httpx.Client, url: str, headers: dict[str, str] | None =
     """
     req_headers = dict(headers or {})
     req_headers["Range"] = "bytes=0-0"
+    req_headers["Accept-Encoding"] = "identity"
     with client.stream("GET", url, headers=req_headers) as response:
         status = response.status_code
         if status in (404, 410):
@@ -114,24 +128,16 @@ def probe_range(client: httpx.Client, url: str, headers: dict[str, str] | None =
         if status not in (200, 206):
             raise FileEverError(f"HTTP {status}")
 
-        total: int | None = None
-        content_range = response.headers.get("content-range") or ""
-        if "/" in content_range:
-            try:
-                total = int(content_range.rsplit("/", 1)[1])
-            except ValueError:
-                total = None
-        if total is None:
-            length = response.headers.get("content-length")
-            try:
-                total = int(length) if length is not None else None
-            except ValueError:
-                total = None
-        # Read at most one byte, then close; a 200 full-body response is not buffered.
-        try:
-            next(response.iter_bytes(1))
-        except StopIteration:
-            pass
+        if status == 206:
+            match = re.fullmatch(r"bytes 0-0/([0-9]+)", response.headers.get("content-range", ""), re.I)
+            if not match:
+                raise Transient("invalid probe range")
+            total = int(match[1])
+        else:
+            length = response.headers.get("content-length", "")
+            total = int(length) if length.isdecimal() else None
+        if not next(response.iter_bytes(1), None):
+            raise Transient("empty probe response")
         return total
 
 
