@@ -195,3 +195,112 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(restored.copy_for("vikingfile").id, "token")
         self.assertEqual(json.loads(merged.manifest_path.read_text())["files"][0]["ok_count"], 2)
         self.assertEqual(due_keys([restored], host="zerofs"), [])
+
+    def test_all_eight_failure_combinations(self):
+        from itertools import combinations
+        from fileever.models import LOST
+        hosts = ("buzzheavier", "zerofs", "vikingfile")
+        for count in range(4):
+            for failed in combinations(hosts, count):
+                with self.subTest(failed=failed):
+                    self.service._link_cache.clear()
+                    self.fail = {h: NotFound("404") for h in failed}
+                    self.record.copies = [Copy(h, h, status=OK, next_check=PAST) for h in hosts]
+                    transfers = []
+
+                    def upload(source, name, size, **kwargs):
+                        transfers.append((source.url, source.read(0, size)))
+                        return UploadResult("restored", "https://example.org/restored", size)
+
+                    self.adapter.upload.side_effect = upload
+                    first = self.sync()
+                    self.assertEqual(first.ok_count, 3-count)
+                    self.assertEqual(transfers, [])
+                    for h in failed:
+                        first.copy_for(h).next_check = PAST
+                    second = self.sync()
+                    if count == 3:
+                        self.assertTrue(all(c.status == LOST for c in second.copies))
+                        self.assertEqual(transfers, [])
+                    else:
+                        self.assertEqual(second.ok_count, 3)
+                        self.assertEqual(len(transfers), count)
+                        for url, body in transfers:
+                            self.assertNotIn(url.split("/")[-1], failed)
+                            self.assertEqual(body, b"data")
+                        for h in failed:
+                            self.assertEqual(second.copy_for(h).id, "restored")
+                    self.assertEqual(due_keys([second]), [])
+
+    def test_last_source_blocked_then_recovers(self):
+        from fileever.util import parse_iso, utcnow
+        self.seed.next_check = PAST
+        self.zero.status = MISSING
+        self.zero.next_check = PAST
+        self.fail = {"seed": NotFound(), "token": Challenge()}
+        self.adapter.exists.return_value = {"exist": True, "hash": "token", "size": 4}
+        blocked = self.sync()
+        last = blocked.copy_for("vikingfile")
+        self.assertEqual(blocked.ok_count, 0)
+        self.assertEqual(last.status, UNKNOWN)
+        self.assertIn("confirms presence", last.error)
+        self.assertLessEqual((parse_iso(last.next_check)-utcnow()).total_seconds(), 21600)
+        self.assertEqual(due_keys([blocked]), [])
+        self.adapter.upload.assert_not_called()
+        self.fail.pop("token")
+        last.next_check = PAST
+        blocked.copy_for("buzzheavier").next_check = PAST
+        recovered = self.sync()
+        self.assertEqual(recovered.ok_count, 3)
+        self.assertEqual(self.adapter.upload.call_count, 2)
+        self.assertEqual(recovered.copy_for("vikingfile").id, "token")
+
+    def test_scheduled_keepalive_checks_all_hosts_without_upload(self):
+        requests = []
+        def handler(req):
+            requests.append((req.method, req.headers["Range"]))
+            return self.read(req)
+        self.service.client.close()
+        self.service.client = httpx.Client(transport=httpx.MockTransport(handler))
+        for c in self.record.copies:
+            c.status = OK
+            c.next_check = PAST
+            c.next_refresh = LATER
+        ids = [c.id for c in self.record.copies]
+        self.assertEqual(due_keys([self.record]), [self.record.key])
+        checked = self.sync()
+        self.assertEqual([c.id for c in checked.copies], ids)
+        self.assertTrue(all(c.last_ok and c.next_refresh == LATER for c in checked.copies))
+        self.assertEqual(requests, [("GET", "bytes=0-0"), ("GET", "bytes=0-3")]*3)
+        self.assertEqual(due_keys([checked]), [])
+        self.adapter.upload.assert_not_called()
+
+    def test_verify_only_never_repairs_or_refreshes(self):
+        self.seed.next_refresh = PAST
+        self.zero.status = MISSING
+        self.fail["token"] = Challenge()
+        self.ledger.save(self.record)
+        self.service.sync([self.record.key], verify_only=True)
+        result = self.ledger.load(self.record.key)
+        self.assertEqual(result.copy_for("zerofs").status, MISSING)
+        self.assertEqual(result.copy_for("vikingfile").status, UNKNOWN)
+        self.assertEqual(result.copy_for("buzzheavier").next_refresh, PAST)
+        self.adapter.upload.assert_not_called()
+
+    def test_viking_download_link_without_exposing_widget_state(self):
+        from fileever.browser import BrowserMinter
+        minter = object.__new__(BrowserMinter)
+        page = Mock()
+        minter._new_page = Mock(return_value=page)
+        minter._headers_from_page = Mock(return_value={})
+        minter.timeout_ms = 5
+        minter._channel_used = "test"
+        page.url = "https://vikingfile.com/f/example"
+        page.goto.return_value.status = 200
+        page.get_attribute.return_value = "https://example.org/direct"
+        page.inner_text.return_value = "4 B"
+        link = minter.mint_vikingfile("example")
+        self.assertEqual(link.url, "https://example.org/direct")
+        page.locator.return_value.first.is_visible.return_value = False
+        with self.assertRaises(Challenge):
+            minter.mint_vikingfile("example")

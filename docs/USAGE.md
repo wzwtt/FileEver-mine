@@ -426,3 +426,18 @@ agent (OpenCode reads `.agents/skills` natively, Claude Code reads the
 `.claude` mirror) and ask for "fileever" tasks; the agent loads the skill
 automatically. For other tools, copy the folder into that tool's skills
 directory or point its skill configuration at it.
+
+### Verify without uploading
+
+Use the FileEver sync workflow's `verify_only` checkbox, or run
+`python -m fileever sync --verify-only --json`. This forces a keepalive
+and sample check on existing unconfirmed and healthy IDs, including those
+not due yet. It updates the ledger and skips uploads and refreshes.
+The normal schedule still uses the configured check interval (three days
+by default). When no source is readable, blocked copies are scheduled for
+another check within six hours, subject to runner availability.
+
+VikingFile metadata alone cannot restore a file. The browser waits for the
+site to make its download link visible. On a local interactive run, complete
+any required verification in the browser. A blocked download with matching
+metadata appears in `present_but_blocked` and remains outside quorum.

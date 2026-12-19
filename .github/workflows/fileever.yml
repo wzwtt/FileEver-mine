@@ -6,6 +6,10 @@ on:
     - cron: '0 */6 * * *'
   workflow_dispatch:
     inputs:
+      verify_only:
+        description: 'Check existing copies now without uploads or refreshes'
+        type: boolean
+        default: false
       limit:
         description: 'Maximum files to process this run'
         required: false
@@ -57,11 +61,14 @@ jobs:
         id: plan
         env:
           LIMIT: ${{ github.event.inputs.limit || '200' }}
+          VERIFY_ONLY: ${{ inputs.verify_only && 'true' || 'false' }}
           HOST: ${{ github.event.inputs.host || '' }}
         shell: bash
         run: |
+          flags=()
+          if [[ "$VERIFY_ONLY" == true ]]; then flags+=(--verify-only); fi
           RESULT=$(python -m fileever --data-dir ../fileever-data plan \
-            --limit "$LIMIT" --host "$HOST" --batches-dir batches)
+            --limit "$LIMIT" --host "$HOST" "${flags[@]}" --batches-dir batches)
           echo "$RESULT"
           echo "batches=$(echo "$RESULT" | python -c 'import sys,json; print(json.dumps(json.load(sys.stdin)["indices"]))')" >> "$GITHUB_OUTPUT"
 
@@ -120,14 +127,17 @@ jobs:
 
       - name: Run batch
         env:
+          VERIFY_ONLY: ${{ inputs.verify_only && 'true' || 'false' }}
           HOST: ${{ github.event.inputs.host || '' }}
         shell: bash
         run: |
+          flags=()
+          if [[ "$VERIFY_ONLY" == true ]]; then flags+=(--verify-only); fi
           timeout --kill-after=30s 325m xvfb-run -a -s "-screen 0 1280x1024x24" \
             python -m fileever --data-dir ../fileever-data sync \
             --batch-file "batches/batch-${{ matrix.batch }}.json" \
             --changes-dir changes \
-            --host "$HOST" \
+            --host "$HOST" "${flags[@]}" \
             --json
 
       - name: Upload changed records

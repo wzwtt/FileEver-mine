@@ -225,6 +225,15 @@ def cmd_repair(args) -> int:
     return 0
 
 
+def selected_keys(ledger, config, args):
+    enabled = config.enabled_hosts()
+    if args.verify_only:
+        return [r.key for r in ledger.all() if any(
+            c.id and c.host in enabled and (not args.host or c.host == args.host)
+            and c.status not in ("missing", "lost", "superseded") for c in r.copies)]
+    return due_keys(ledger.all(), host=args.host, enabled=enabled)
+
+
 def cmd_sync(args) -> int:
     config = _config(args)
     ledger = _ledger(config, args)
@@ -234,11 +243,11 @@ def cmd_sync(args) -> int:
         payload = json.loads(Path(args.batch_file).read_text(encoding="utf-8"))
         keys = payload.get("keys") if isinstance(payload, dict) else payload
     else:
-        keys = due_keys(ledger.all(), host=args.host, enabled=config.enabled_hosts())
+        keys = selected_keys(ledger, config, args)
     if args.limit:
         keys = keys[: args.limit]
     with FileEverService(config, ledger, changes_dir=args.changes_dir) as service:
-        changed = service.sync(keys, host=args.host)
+        changed = service.sync(keys, host=args.host, verify_only=args.verify_only)
     health = [health_row(record) for key in keys if (record := ledger.load(key))]
     data = {"processed": len(keys), "changed": [r.key for r in changed], "health": health}
     _print(data if args.json else f"processed {len(keys)} files, changed {len(changed)}", args.json)
@@ -248,6 +257,7 @@ def cmd_sync(args) -> int:
 def health_row(record):
     return {"key": record.key, "ok": record.ok_count, "quorum": record.quorum,
             "copies": {c.host: c.status for c in record.copies},
+            "present_but_blocked": [c.host for c in record.copies if c.error and c.error.startswith("VikingFile confirms")],
             "refresh_pending": [c.host for c in record.copies if c.pending_id or (c.status == OK and c.error)]}
 
 
@@ -298,7 +308,7 @@ def cmd_status(args) -> int:
 def cmd_plan(args) -> int:
     config = _config(args)
     ledger = _ledger(config, args)
-    keys = due_keys(ledger.all(), host=args.host, enabled=config.enabled_hosts())
+    keys = selected_keys(ledger, config, args)
     if args.limit:
         keys = keys[: args.limit]
     batches = plan_batches(keys, args.batch_size or config.batch_size)
@@ -407,6 +417,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--limit", type=int, default=None)
     p.add_argument("--changes-dir", default=None)
     p.add_argument("--json", action="store_true")
+    p.add_argument("--verify-only", action="store_true", help="Force checks without uploading or refreshing")
     p.set_defaults(func=cmd_sync)
 
     p = sub.add_parser("status", help="Show ledger status")
@@ -419,6 +430,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--limit", type=int, default=None)
     p.add_argument("--batch-size", type=int, default=None)
     p.add_argument("--batches-dir", default="batches")
+    p.add_argument("--verify-only", action="store_true", help="Force checks without uploading or refreshing")
     p.set_defaults(func=cmd_plan)
 
     p = sub.add_parser("merge", help="Merge per-file changes into the data ledger")

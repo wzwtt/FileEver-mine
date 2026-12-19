@@ -70,4 +70,3 @@ class TransferTests(unittest.TestCase):
         self.assertEqual(accepted, list(range(1, i + 2)))
         self.assertEqual(len(sessions), 1)
         self.assertEqual(received.digest(), expected.digest())
-

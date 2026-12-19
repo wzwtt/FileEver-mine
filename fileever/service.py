@@ -3,6 +3,7 @@ from __future__ import annotations
 import threading
 import time
 from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
 from typing import Iterable
 
@@ -17,7 +18,7 @@ from .anon import ledger_name, sample_matches, tag_sample, upload_pseudonym
 from .ledger import Ledger
 from .queue import can_upload
 from .models import Copy, FileRecord, LOST, MISSING, OK, REPAIR_FAILED, SUPERSEDED, UNKNOWN
-from .util import add_days, iso
+from .util import add_days, iso, utcnow
 
 
 class FileEverService:
@@ -317,6 +318,13 @@ class FileEverService:
             copy.missing_hits = 0
             copy.status = UNKNOWN
             copy.error = f"verification unavailable ({type(exc).__name__})"
+            if copy.host == "vikingfile" and isinstance(exc, Challenge):
+                try:
+                    info = get_adapter(copy.host, self.config).exists(copy.id)
+                    if info and info.get("hash") == copy.id and int(info.get("size", -1)) == record.size:
+                        copy.error = "VikingFile confirms presence and size; download blocked"
+                except Exception:
+                    pass  # Metadata cannot establish readability or deletion.
         record.upsert_copy(copy)
         progress.echo(f"[{copy.host}] check: {copy.status}")
         return copy
@@ -404,23 +412,46 @@ class FileEverService:
     # Batch sync
     # ------------------------------------------------------------------
 
-    def sync(self, keys: Iterable[str], host: str | None = None) -> list[FileRecord]:
+    def sync(self, keys: Iterable[str], host: str | None = None, *, verify_only: bool = False) -> list[FileRecord]:
         changed: list[FileRecord] = []
         for key in keys:
             record = self.ledger.load(key)
             if not record:
                 raise ValueError("planned record missing from ledger")
             before = record.to_dict()
+            had_source = bool(record.ok_count)
+            standby = {c.host for c in record.copies if c.status == UNKNOWN and not c.missing_hits}
             targets = [h for h in self.config.enabled_hosts() if not host or host == h]
             for copy in list(record.copies):
                 if copy.host not in targets or not copy.id or copy.status in (SUPERSEDED, LOST):
                     continue
+                if verify_only:
+                    if copy.status != MISSING:
+                        self.keepalive_copy(record, copy)
+                    continue
                 if (copy.status == OK or copy.pending_id) and copy.next_refresh and _due(copy.next_refresh):
+                    standby.discard(copy.host)
                     self.refresh_copy(record, copy)
                 elif copy.status != MISSING and _due(copy.next_check):
-                    self.check_copy(record, copy)
-            if targets and record.needs_repair:
+                    standby.discard(copy.host)
+                    self.keepalive_copy(record, copy)
+            if targets and record.needs_repair and not verify_only:
                 self.repair_file(record, targets)
+                # One emergency recheck when the last source disappears. Never
+                # count a second 404 in the same pass or retry a failed mint twice.
+                if had_source and not record.ok_count:
+                    for copy in record.copies:
+                        if copy.host in targets and copy.host in standby and copy.id:
+                            self.check_copy(record, copy)
+                            if copy.status == OK:
+                                self.repair_file(record, targets)
+                                break
+            if not record.ok_count:
+                critical_retry = iso(utcnow() + timedelta(hours=6))
+                for copy in record.copies:
+                    if (copy.host in targets and copy.id and copy.status == UNKNOWN and not copy.missing_hits
+                            and copy.next_check and copy.next_check > critical_retry):
+                        copy.next_check = critical_retry
             if record.to_dict() == before:
                 continue
             self.ledger.save(record, self.changes_dir)

@@ -499,24 +499,6 @@ class BrowserMinter:
         """Lifecycle event for CI logs (evidence, not guesses)."""
         progress.echo(f"[vikingfile {time.strftime('%H:%M:%S')}] {message}")
 
-    def _raw_click_checkbox(self, page, box: dict) -> None:
-        """One human-like raw click at the checkbox centre.
-
-        Geometry comes from the live element box (never hardcoded). Raw mouse
-        input bypasses locator actionability checks that time out on the
-        animated widget.
-        """
-        cx = box["x"] + box["width"] / 2
-        cy = box["y"] + box["height"] / 2
-        for dx, dy in ((-18, 3), (-8, 1), (-3, 0)):
-            page.mouse.move(cx + dx, cy + dy)
-            page.wait_for_timeout(120)
-        page.mouse.move(cx, cy)
-        page.wait_for_timeout(200)
-        page.mouse.down()
-        page.wait_for_timeout(130)
-        page.mouse.up()
-
     def mint_vikingfile(self, file_id: str) -> DirectLink:
         page = self._new_page()
         try:
@@ -524,52 +506,21 @@ class BrowserMinter:
             if response is not None and response.status in (404, 410):
                 raise NotFound(f"VikingFile file {file_id} not found")
             self._event("page loaded")
-            # Early interaction: the widget's interactive window is early and
-            # short; a late click lands on a post-auto-verify, locked checkbox
-            # (evidence: zero visual response on every late click). Poll for the
-            # CF frame and click its checkbox the instant it renders; one click
-            # per frame instance; a rebuilt frame gets one more. Token polling
-            # continues across rebuilds.
-            clicked: set[str] = set()
-            token = ""
-            deadline = time.time() + 90.0
-            while time.time() < deadline and not token:
-                for frame in [f for f in page.frames if "challenges.cloudflare.com" in (f.url or "")]:
-                    if frame.url in clicked:
-                        continue
-                    box = None
-                    try:
-                        box = frame.get_by_role("checkbox").first.bounding_box(timeout=400)
-                    except Exception:
-                        box = None
-                    if box:
-                        clicked.add(frame.url)
-                        self._raw_click_checkbox(page, box)
-                        self._event(f"clicked checkbox (frame {frame.url[:36]})")
-                token = self._turnstile_token(page)
-                if token:
-                    break
-                page.wait_for_timeout(250)
-            if not token:
-                raise Challenge("VikingFile Turnstile did not produce a token")
-            self._event("token received")
+            # The host's visible download link is the success signal. Let the
+            # site complete its normal verification (or the local user interact).
             ready = self._wait_for(
                 page,
-                lambda: bool(page.evaluate(
-                    """() => {
-                        const a = document.querySelector('#download-link');
-                        return !!(a && a.href && !a.classList.contains('hidden'));
-                    }"""
-                )),
-                timeout_seconds=45.0,
+                lambda: page.locator("#download-link").first.is_visible()
+                and bool(page.get_attribute("#download-link", "href")),
+                timeout_seconds=self.timeout_ms / 1000,
                 do_click=False,
             )
             if not ready:
-                raise Challenge("VikingFile Turnstile did not produce a download link")
-            href = page.get_attribute("#download-link", "href")
-            if not href:
-                raise Challenge("VikingFile download link is empty")
+                raise Challenge("VikingFile download link unavailable")
+            href = page.get_attribute("#download-link", "href") or ""
             direct = self._absolute(href, page.url)
+            if not direct.startswith("https://") or direct.split("#")[0] == page.url.split("#")[0]:
+                raise Challenge("VikingFile download link is not ready")
             name = None
             size = None
             try:
