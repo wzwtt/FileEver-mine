@@ -437,7 +437,7 @@ The normal schedule still uses the configured check interval (three days
 by default). When no source is readable, blocked copies are scheduled for
 another check within six hours, subject to runner availability.
 
-VikingFile metadata alone cannot restore a file. The browser waits for the
-site to make its download link visible. On a local interactive run, complete
+VikingFile metadata alone cannot restore a file. The browser checks for a
+verification token before waiting for the download link. On a local interactive run, complete
 any required verification in the browser. A blocked download with matching
 metadata appears in `present_but_blocked` and remains outside quorum.

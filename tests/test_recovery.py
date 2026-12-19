@@ -287,13 +287,16 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(result.copy_for("buzzheavier").next_refresh, PAST)
         self.adapter.upload.assert_not_called()
 
-    def test_viking_download_link_without_exposing_widget_state(self):
+    def test_viking_download_link_after_verification(self):
         from fileever.browser import BrowserMinter
         minter = object.__new__(BrowserMinter)
         page = Mock()
         minter._new_page = Mock(return_value=page)
         minter._headers_from_page = Mock(return_value={})
         minter.timeout_ms = 5
+        page.frames = []
+        minter._turnstile_token = Mock(return_value="test")
+        minter._wait_for = Mock(side_effect=[True, False])
         minter._channel_used = "test"
         page.url = "https://vikingfile.com/f/example"
         page.goto.return_value.status = 200
@@ -301,6 +304,5 @@ class RecoveryTests(unittest.TestCase):
         page.inner_text.return_value = "4 B"
         link = minter.mint_vikingfile("example")
         self.assertEqual(link.url, "https://example.org/direct")
-        page.locator.return_value.first.is_visible.return_value = False
         with self.assertRaises(Challenge):
             minter.mint_vikingfile("example")
