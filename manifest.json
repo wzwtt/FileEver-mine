@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-19T14:06:47Z",
+  "updated_at": "2026-12-20T17:04:06Z",
   "file_count": 1,
   "files": [
     {
@@ -9,7 +9,7 @@
       "size": 238591028,
       "quorum": 3,
       "ok_count": 1,
-      "updated_at": "2026-12-19T14:06:47Z",
+      "updated_at": "2026-12-20T17:04:06Z",
       "copies": [
         {
           "host": "buzzheavier",
@@ -19,12 +19,12 @@
         {
           "host": "zerofs",
           "status": "unknown",
-          "next_check": "2026-12-20T13:42:27Z"
+          "next_check": "2026-12-21T17:00:31Z"
         },
         {
           "host": "vikingfile",
           "status": "unknown",
-          "next_check": "2026-12-20T14:03:12Z"
+          "next_check": "2026-12-21T17:00:40Z"
         }
       ]
     }
