@@ -37,7 +37,7 @@ git -C ../fileever-data pull --ff-only && .\.venv\Scripts\python.exe -m fileever
 .\.venv\Scripts\python.exe -m fileever --data-dir ../fileever-data status
 ```
 
-程序默认向 Buzzheavier 上传两份。验证期间请保留浏览器窗口。检查上传结果中的两个 ID 是否不同，以及新记录是否显示 `buzzheavier:ok` 和 `buzzheavier#2:ok`。中断后可用同一台电脑上的相同文件重跑上传命令。若已有未提交的本地进度，请先检查账本目录，避免覆盖本地修改。
+本机只向 Buzzheavier 上传一份。验证期间请保留浏览器窗口。看到一个 ID、`buzzheavier:ok` 和 **1/2** 就可以推送账本。中断后请用同一台电脑、同一份文件和同一个账本重跑上传命令。请保留原文件，直到云端补齐副本。
 
 ### 3. 推送账本，交给 Actions 补齐副本
 
@@ -48,7 +48,7 @@ git -C ../fileever-data status --short
 git -C ../fileever-data add -- files manifest.json && git -C ../fileever-data commit -S -m "Record FileEver upload" && git -C ../fileever-data push origin HEAD:data
 ```
 
-打开 [FileEver sync](https://github.com/wzwtt/FileEver-mine/actions/workflows/fileever.yml)，点击 **Run workflow**，选择 `main`，平台留空，不勾选 `verify_only`。也可以等待每六小时一次的定时任务。Actions 会从可读链接向 ZeroFS 和 VikingFile 各复制一份。
+打开 [FileEver sync](https://github.com/wzwtt/FileEver-mine/actions/workflows/fileever.yml)，点击 **Run workflow**，选择 `main`，平台留空，不勾选 `verify_only`。也可以等待每六小时一次的定时任务。Actions 会先补齐 Buzzheavier 的第二个链接，再向 ZeroFS 和 VikingFile 各上传一份。
 
 任务结束后拉取最新账本，核对刚上传的记录。
 
@@ -62,7 +62,8 @@ git -C ../fileever-data pull --ff-only && .\.venv\Scripts\python.exe -m fileever
 
 FileEver keeps two readable Buzzheavier links and one listing each on
 ZeroFS and VikingFile. Configure `replica_policy` in `config.yml` to change
-platform roles. A readable sibling is the preferred repair source. Only
+platform roles. The gitignored config only applies locally. Use the same
+roles on the runner when customizing the defaults. A readable sibling is the preferred repair source. Only
 verified readable links can supply bytes for automatic recovery. Presence
 checks do not guarantee retention or download access.
 
@@ -104,15 +105,15 @@ xvfb-run -a -s "-screen 0 1280x1024x24" python -m fileever ...
 
 ## More commands
 
-By default `add` uploads twice to Buzzheavier. `add_hosts` counts platforms.
-After the ledger is pushed, Actions populates ZeroFS and VikingFile once each.
+Local `add` uploads one seed to a readable host. After you push the ledger,
+Actions fills every missing slot. Healthy links keep their IDs.
 The default daily patrol checks each link separately. One HTTP 404 or two
 consecutive HTTP 410 responses confirm loss. Challenges and transient failures defer the check.
 
-Upload to specific hosts yourself:
+Select a single readable seed host if needed.
 
 ```bash
-python -m fileever add ./some-file.bin --hosts buzzheavier,zerofs
+python -m fileever add ./some-file.bin --host buzzheavier
 ```
 
 Adopt files that already live on a host (the common migration path). This mints
@@ -148,7 +149,7 @@ valid session. FileEver stores temporary credentials in the local user cache
 directory private. Expired sessions and fresh Actions runners restart at
 byte zero. Public records and change artifacts omit upload sessions.
 
-Process due work (checks, refreshes, repairs):
+Process due checks and repairs.
 
 ```bash
 python -m fileever sync --limit 20

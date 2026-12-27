@@ -10,8 +10,8 @@ from pathlib import Path
 from .browser import BrowserMinter
 from .config import load_config
 from .ledger import Ledger
-from .models import OK
-from .queue import due_copies, due_keys, files_needing_repair, plan_batches
+from .models import OK, UNKNOWN
+from .queue import checkable, due_copies, due_keys, files_needing_repair, plan_batches
 from .service import FileEverService
 from .util import human_size, iso
 
@@ -67,26 +67,18 @@ def cmd_add(args) -> int:
         "copies": [{"host": c.host, "slot": c.slot, "status": c.status, "id": c.id, "url": c.url, "error": c.error} for c in record.copies],
     }
     _print(data, args.json)
-    return 0 if any(c.id for c in record.copies) else 1
+    return 0 if record.ok_count or (args.no_verify and any(
+        c.id and record.readable(c) and c.status == UNKNOWN for c in record.copies)) else 1
 
 
 def _select_copies(records, args):
-    items = []
-    for record in records:
-        for copy in record.copies:
-            if args.host and copy.host != args.host:
-                continue
-            if args.key and record.key != args.key:
-                continue
-            if args.due and copy.next_check:
-                from .util import is_due
-                if not is_due(copy.next_check):
-                    continue
-            if not copy.id or copy.status in ("superseded", "lost"):
-                continue
-            if args.keepalive and copy.status not in (OK, "present", "unknown"):
-                continue
-            items.append((record, copy))
+    if args.key:
+        records = [r for r in records if r.key == args.key]
+    if args.due:
+        items = due_copies(records, host=args.host)
+    else:
+        items = [(r, c) for r in records for c in r.copies
+                 if checkable(r, c) and (not args.host or c.host == args.host)]
     if args.limit:
         items = items[: args.limit]
     return items
@@ -174,32 +166,17 @@ def _parse_link(line: str, default_host: str | None) -> tuple[str | None, str | 
 def cmd_check(args) -> int:
     config = _config(args)
     ledger = _ledger(config, args)
-    records = ledger.all()
-    items = _select_copies(records, args)
+    items = _select_copies(managed_records(ledger.all()), args)
     results = []
     with FileEverService(config, ledger, changes_dir=args.changes_dir) as service:
         for record, copy in items:
             service.check_copy(record, copy)
             ledger.save(record, service.changes_dir)
-            results.append({"key": record.key, "host": copy.host, "slot": copy.slot, "id": copy.id, "status": copy.status, "error": copy.error})
+            results.append({"key": record.key, "host": copy.host, "slot": copy.slot,
+                            "id": copy.id, "status": copy.status, "error": copy.error})
     ledger.rebuild_manifest()
-    _print({"checked": len(results), "results": results} if args.json else f"checked {len(results)} copies", args.json)
-    return 0
-
-
-def cmd_keepalive(args) -> int:
-    config = _config(args)
-    ledger = _ledger(config, args)
-    args.keepalive = True
-    items = _select_copies(ledger.all(), args)
-    results = []
-    with FileEverService(config, ledger, changes_dir=args.changes_dir) as service:
-        for record, copy in items:
-            service.keepalive_copy(record, copy)
-            ledger.save(record, service.changes_dir)
-            results.append({"key": record.key, "host": copy.host, "slot": copy.slot, "id": copy.id, "status": copy.status, "error": copy.error})
-    ledger.rebuild_manifest()
-    _print({"kept_alive": len(results), "results": results} if args.json else f"keepalive {len(results)} copies", args.json)
+    label = "kept_alive" if args.command == "keepalive" else "checked"
+    _print({label: len(results), "results": results} if args.json else f"{label} {len(results)} copies", args.json)
     return 0
 
 
@@ -210,7 +187,7 @@ def cmd_repair(args) -> int:
     if args.key:
         records = [r for r in records if r.key == args.key]
     else:
-        records = files_needing_repair(records)
+        records = files_needing_repair(managed_records(records))
     if args.limit:
         records = records[: args.limit]
     results = []
@@ -237,8 +214,7 @@ def selected_keys(ledger, config, args):
     enabled = config.enabled_hosts()
     if args.verify_only:
         return [r.key for r in records if any(
-            c.id and c.host in enabled and (not args.host or c.host == args.host)
-            and c.status not in ("missing", "lost", "superseded") for c in r.copies)]
+            checkable(r, c) and c.host in enabled and (not args.host or c.host == args.host) for c in r.copies)]
     return due_keys(records, host=args.host, enabled=enabled)
 
 
@@ -378,7 +354,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("add", help="Add a local file and upload it")
     p.add_argument("path")
     p.add_argument("--name", default=None)
-    p.add_argument("--hosts", default=None, help="Comma-separated hosts")
+    p.add_argument("--host", "--hosts", dest="hosts", help="Single readable seed host")
     p.add_argument("--notes", default="")
     p.add_argument("--no-verify", action="store_true", help="Skip the browser readability check")
     p.add_argument("--changes-dir", default=None)
@@ -404,16 +380,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_adopt_links)
 
-    for name, func in (("check", cmd_check), ("keepalive", cmd_keepalive)):
+    for name in ("check", "keepalive"):
         p = sub.add_parser(name, help="Check or keep-alive copies")
         p.add_argument("--key", default=None)
         p.add_argument("--host", default=None)
         p.add_argument("--due", action="store_true")
-        p.add_argument("--keepalive", action="store_true", help=argparse.SUPPRESS)
         p.add_argument("--limit", type=int, default=None)
         p.add_argument("--changes-dir", default=None)
         p.add_argument("--json", action="store_true")
-        p.set_defaults(func=func)
+        p.set_defaults(func=cmd_check)
 
     p = sub.add_parser("repair", help="Recreate missing copies from a healthy source")
     p.add_argument("--key", default=None)
@@ -423,7 +398,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_repair)
 
-    p = sub.add_parser("sync", help="Process due checks, refreshes and repairs")
+    p = sub.add_parser("sync", help="Process due checks and repairs")
     p.add_argument("--key", default=None)
     p.add_argument("--batch-file", default=None)
     p.add_argument("--host", default=None)
@@ -435,7 +410,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("status", help="Show ledger status")
     p.add_argument("--json", action="store_true")
-    p.add_argument("--health", action="store_true", help="Report health without filenames, exit 1 below quorum")
+    p.add_argument("--health", action="store_true", help="Report health without filenames, exit 1 for incomplete replicas")
     p.set_defaults(func=cmd_status)
 
     p = sub.add_parser("plan", help="Build due batches for Actions matrix")
@@ -461,7 +436,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    from .progress import set_quiet
+    from .progress import is_quiet, set_quiet
+    previous = is_quiet()
     set_quiet(bool(getattr(args, "json", False)))
     try:
         return int(args.func(args) or 0)
@@ -470,6 +446,8 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:  # noqa: BLE001 - CLI boundary
         print(f"error: {exc}", file=sys.stderr)
         return 1
+    finally:
+        set_quiet(previous)
 
 
 if __name__ == "__main__":

@@ -15,28 +15,22 @@ from fileever.service import FileEverService
 
 def make_config(data_dir: str) -> Config:
     return Config({
-        "replica_policy": "legacy",
         "data_dir": data_dir,
         "part_size_mb": 1,
         "timeout": 5,
         "upload_workers": 1,
-        "quorum": 3,
         "hosts": {"buzzheavier": {"enabled": True}},
     })
 
 
-class AddHostsConfigTests(unittest.TestCase):
-    def test_default_is_one(self):
-        self.assertEqual(Config({}).add_hosts, 1)
+class PolicyConfigTests(unittest.TestCase):
+    def test_no_legacy_switch(self):
+        with self.assertRaisesRegex(ValueError, "legacy"):
+            Config({"replica_policy": "legacy"}).policy
 
-    def test_variants(self):
-        self.assertEqual(Config({"add_hosts": "all"}).add_hosts, "all")
-        self.assertEqual(Config({"add_hosts": "ALL"}).add_hosts, "all")
-        self.assertEqual(Config({"add_hosts": ["vikingfile", "zerofs"]}).add_hosts, ["vikingfile", "zerofs"])
-        self.assertEqual(Config({"add_hosts": 3}).add_hosts, 3)
-        self.assertEqual(Config({"add_hosts": 0}).add_hosts, 1)
-        self.assertEqual(Config({"add_hosts": "junk"}).add_hosts, ["junk"])
-        self.assertEqual(Config({"add_hosts": None}).add_hosts, 1)
+    def test_numeric_quorum_cannot_override_policy(self):
+        record = FileRecord.from_dict({"key": "f_old", "quorum": 1})
+        self.assertEqual(record.quorum, 2)
 
 
 class FakeAdapter:
@@ -187,25 +181,16 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(len(record.copies), 1)
         self.assertTrue(record.needs_repair)  # CI will replicate to the rest
 
-    def test_add_hosts_all_uploads_everywhere(self):
-        made: list[str] = []
-
-        def factory(name, _config):
-            made.append(name)
-            return FakeAdapter(self._ok_behavior)
-
-        config = make_config(self.tmp)
-        config.raw["add_hosts"] = "all"
-        config.raw["hosts"] = {
-            "buzzheavier": {"enabled": True},
-            "zerofs": {"enabled": True},
-            "vikingfile": {"enabled": False},
-        }
-        with FileEverService(config, self.ledger) as service:
-            with mock.patch("fileever.service.get_adapter", side_effect=factory):
-                record = service.add_file(self.src, verify=False)
-
-        self.assertEqual(made, ["buzzheavier", "zerofs"])  # enabled hosts only
+    def test_reject_multi_upload_or_write_only_seed_before_writing(self):
+        with FileEverService(self.config, self.ledger) as service:
+            for hosts in (["buzzheavier", "zerofs"], ["zerofs"], [], ["unknown"]):
+                with self.assertRaises(ValueError):
+                    service.add_file(self.src, hosts=hosts)
+            self.config.raw["add_hosts"] = "all"
+            with self.assertRaises(ValueError):
+                service.add_file(self.src)
+        self.assertEqual(self.adapter.calls, [])
+        self.assertEqual(self.ledger.all(), [])
 
     def test_add_explicit_hosts_override_config(self):
         made: list[str] = []
@@ -220,6 +205,7 @@ class ServiceTests(unittest.TestCase):
             "zerofs": {"enabled": True},
             "vikingfile": {"enabled": True},
         }
+        config.raw["replica_policy"] = {"vikingfile": "read_write"}
         with FileEverService(config, self.ledger) as service:
             with mock.patch("fileever.service.get_adapter", side_effect=factory):
                 record = service.add_file(self.src, hosts=["vikingfile"], verify=False)

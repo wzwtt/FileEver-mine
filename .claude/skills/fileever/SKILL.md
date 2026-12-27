@@ -7,20 +7,20 @@ description: Operate FileEver — multi-host file backups (Buzzheavier/ZeroFS/Vi
 
 FileEver keeps peer copies of files on three free hosts (Buzzheavier, ZeroFS,
 VikingFile) with a JSON ledger on a `data` git branch. A GitHub Actions robot
-checks, refreshes and repairs copies every 6 h. Any healthy copy can rebuild
-any other; a file is healthy at `quorum` (default 3) `ok` copies.
+checks due links and repairs missing slots every 6 h. Local add uploads one
+seed. The default targets are two verified Buzzheavier links and one listing
+each on ZeroFS and VikingFile. Only verified readable links supply repairs.
 
 Full manual: `docs/USAGE.md` in the repository. Repo invariants: `AGENTS.md`.
 
 ## Hard invariants — never violate
 
-1. A Cloudflare/Turnstile challenge is NOT a dead file. Only an explicit
-   404/410 (ideally twice) may set `missing`; challenges set `unknown`.
-   Repair is triggered by `ok_count < quorum` only.
+1. One 404 or two consecutive 410 responses mark a link missing. Challenges
+   stay unknown. Repair missing slots even when the readable pair is healthy.
 2. The browser never downloads file bytes — it only mints direct links.
    Bytes stream via `httpx` Range requests in chunks.
 3. Repairs verify a source against the ledger sample hash before upload and
-   verify the target after upload; mismatches become `repair_failed`.
+   verify readable targets after upload; mismatches become `repair_failed`.
 4. Readability probes use GET+Range (`probe_range`), never HEAD (HEAD is 403
    on some S3-backed links).
 5. Never buffer a streamed response body before checking status (a 200
@@ -44,7 +44,7 @@ Full manual: `docs/USAGE.md` in the repository. Repo invariants: `AGENTS.md`.
 cp config.example.yml config.yml && python -m fileever init
 git worktree add ../fileever-data data     # attach the ledger branch
 
-# back up a local file: uploads ONE seed copy (add_hosts: 1), CI replicates
+# back up a local file: uploads ONE seed copy, CI replicates
 python -m fileever --data-dir ../fileever-data add "path/to/big-file.iso" --json
 
 # interrupted upload? rerun the SAME command — resumes from the last part
@@ -66,11 +66,11 @@ python -m fileever --data-dir ../fileever-data mint buzzheavier <file-id>   # de
 After ledger changes, push them so CI sees them:
 
 ```bash
-cd ../fileever-data && git add files manifest.json && git commit -m "sync" && git push
+cd ../fileever-data && git add files manifest.json && git commit -S -m "sync" && git push
 ```
 
 Interpreting copy statuses: `ok` healthy; `unknown` challenge/network — retry
-later, never repair on it; `missing` explicit 404/410 — repair from a peer;
+later, never repair on it; `missing` one 404 or two consecutive 410s — repair from a peer;
 `repair_failed` upload failed — retries when due, with local resume only.
 
 ## Public ledger

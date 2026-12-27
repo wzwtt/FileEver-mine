@@ -29,8 +29,8 @@ class RecoveryTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.ledger = Ledger(tmp.name)
-        config = self.ledger.root / "legacy.yml"
-        config.write_text("replica_policy: legacy")
+        config = self.ledger.root / "readable.yml"
+        config.write_text("replica_policy: {zerofs: read_write, vikingfile: read_write}")
         self.enterContext(patch.dict(os.environ, {"FILEEVER_CONFIG": str(config)}))
         self.browser = Mock()
         self.browser.mint.side_effect = self.mint
@@ -38,14 +38,17 @@ class RecoveryTests(unittest.TestCase):
         self.adapter = Mock()
         self.adapter.upload.return_value = UploadResult("new", "https://example.org/new", 4)
         self.enterContext(patch("fileever.service.get_adapter", return_value=self.adapter))
-        self.service = self.enterContext(FileEverService(Config({"replica_policy": "legacy"}), self.ledger, browser=self.browser))
+        self.service = self.enterContext(FileEverService(Config({"replica_policy": {"zerofs": "read_write", "vikingfile": "read_write"}}), self.ledger, browser=self.browser))
         self.service.client.close()
         self.service.client = httpx.Client(transport=httpx.MockTransport(self.read))
         self.seed = Copy("buzzheavier", "seed", status=OK, next_check=LATER)
         self.zero = Copy("zerofs", "zero", next_check=LATER)
         self.viking = Copy("vikingfile", "token", next_check=LATER)
         self.record = FileRecord("f_test", "private.bin", 4, sample_hash=sample_hash(b"data", b""),
-                                 copies=[self.seed, self.zero, self.viking])
+                                 policy=self.service.config.policy,
+                                 copies=[self.seed, self.zero, self.viking] + [
+                                     Copy(h, h + "-pending", slot=2, next_check=LATER)
+                                     for h in self.service.config.enabled_hosts()])
 
     def mint(self, host, file_id):
         if file_id in self.errors_by_id:
@@ -108,7 +111,7 @@ class RecoveryTests(unittest.TestCase):
         self.adapter.upload.assert_not_called()
 
     def test_target_mismatch_not_marked_ok_or_reuploaded(self):
-        self.record.copies = [self.seed]
+        self.record.copies = [self.seed, self.record.copy_for("zerofs", 2)]
         with patch.object(self.service, "_sample_ok", side_effect=[True, False]):
             target = self.sync("zerofs").copy_for("zerofs")
         self.assertEqual(target.status, REPAIR_FAILED)
@@ -117,6 +120,7 @@ class RecoveryTests(unittest.TestCase):
         self.adapter.upload.assert_called_once()
 
     def test_refresh_keeps_old_id_until_verified(self):
+        self.seed.pending_id = "new"
         self.seed.next_refresh = PAST
         self.errors_by_id["new"] = Challenge()
         old = self.sync().copies[0]
@@ -124,10 +128,10 @@ class RecoveryTests(unittest.TestCase):
         self.errors_by_id.clear()
         old.next_refresh = PAST
         self.assertEqual(self.sync().copies[0].id, "new")
-        self.adapter.upload.assert_called_once()
+        self.adapter.upload.assert_not_called()
 
     def test_health_exit_and_privacy(self):
-        for count, code in [(1, 1), (3, 0), (0, 1)]:
+        for count, code in [(1, 1), (6, 0), (0, 1)]:
             for index, copy in enumerate(self.record.copies):
                 copy.status = OK if index < count else UNKNOWN
             self.ledger.save(self.record)
@@ -175,6 +179,7 @@ class RecoveryTests(unittest.TestCase):
         del raw["copies"][1]["missing_hits"]
         record = FileRecord.from_dict(raw)
         self.ledger.save(record)
+        original = self.ledger.path_for(record.key).read_bytes()
         keys = due_keys(self.ledger.all(), host="zerofs")
         self.assertEqual(keys, [record.key])
         changes = self.ledger.root / "changes"
@@ -186,6 +191,8 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(received, [b"data"])
         merged = Ledger(self.ledger.root / "final")
         merged.ensure()
+        merged.path_for(record.key).parent.mkdir(parents=True, exist_ok=True)
+        merged.path_for(record.key).write_bytes(original)
         with redirect_stdout(io.StringIO()):
             self.assertEqual(main(["--data-dir", str(merged.root), "merge", "--changes-dir", str(changes)]), 0)
         restored = merged.load(record.key)
@@ -203,13 +210,14 @@ class RecoveryTests(unittest.TestCase):
             for failed in combinations(hosts, count):
                 with self.subTest(failed=failed):
                     self.service._link_cache.clear()
-                    self.errors_by_id = {h: NotFound("404") for h in failed}
-                    self.record.copies = [Copy(h, h, status=OK, next_check=PAST) for h in hosts]
+                    self.record.copies = [Copy(h, h + str(i), slot=i, status=OK, next_check=PAST)
+                                          for h in hosts for i in (1, 2)]
+                    self.errors_by_id = {c.id: NotFound("404") for c in self.record.copies if c.host in failed}
                     transfers = []
 
                     def upload(source, name, size, **kwargs):
                         transfers.append((source.url, source.read(0, size)))
-                        return UploadResult("restored", "https://example.org/restored", size)
+                        return UploadResult(f"restored{len(transfers)}", "https://example.org/restored", size)
 
                     self.adapter.upload.side_effect = upload
                     second = self.sync()
@@ -217,13 +225,13 @@ class RecoveryTests(unittest.TestCase):
                         self.assertTrue(all(c.status == LOST for c in second.copies))
                         self.assertEqual(transfers, [])
                     else:
-                        self.assertEqual(second.ok_count, 3)
-                        self.assertEqual(len(transfers), count)
+                        self.assertEqual(second.ok_count, 6)
+                        self.assertEqual(len(transfers), 2 * count)
                         for url, body in transfers:
-                            self.assertNotIn(url.split("/")[-1], failed)
+                            self.assertNotIn(url.split("/")[-1], self.errors_by_id)
                             self.assertEqual(body, b"data")
                         for h in failed:
-                            self.assertEqual(second.copy_for(h).id, "restored")
+                            self.assertTrue(second.copy_for(h).id.startswith("restored"))
                     self.assertEqual(due_keys([second]), [])
 
     def test_last_source_blocked_then_recovers(self):
@@ -231,7 +239,8 @@ class RecoveryTests(unittest.TestCase):
         self.seed.next_check = PAST
         self.zero.status = MISSING
         self.zero.next_check = PAST
-        self.errors_by_id = {"seed": NotFound(), "token": Challenge()}
+        self.errors_by_id = {c.id: Challenge() for c in self.record.copies if c.slot == 2}
+        self.errors_by_id.update({"seed": NotFound(), "token": Challenge()})
         self.adapter.exists.return_value = {"exist": True, "hash": "token", "size": 4}
         blocked = self.sync()
         last = blocked.copy_for("vikingfile")
@@ -264,8 +273,8 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(due_keys([self.record]), [self.record.key])
         checked = self.sync()
         self.assertEqual([c.id for c in checked.copies], ids)
-        self.assertTrue(all(c.last_ok and c.next_refresh == LATER for c in checked.copies))
-        self.assertEqual(requests, [("GET", "bytes=0-0"), ("GET", "bytes=0-3")]*3)
+        self.assertTrue(all(c.last_ok and c.next_refresh is None for c in checked.copies))
+        self.assertEqual(requests, [("GET", "bytes=0-0"), ("GET", "bytes=0-3")]*6)
         self.assertEqual(due_keys([checked]), [])
         self.adapter.upload.assert_not_called()
 
@@ -278,7 +287,7 @@ class RecoveryTests(unittest.TestCase):
         result = self.ledger.load(self.record.key)
         self.assertEqual(result.copy_for("zerofs").status, MISSING)
         self.assertEqual(result.copy_for("vikingfile").status, UNKNOWN)
-        self.assertEqual(result.copy_for("buzzheavier").next_refresh, PAST)
+        self.assertIsNone(result.copy_for("buzzheavier").next_refresh)
         self.adapter.upload.assert_not_called()
 
     def test_viking_download_link_after_verification(self):

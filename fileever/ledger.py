@@ -20,6 +20,7 @@ class Ledger:
 
     def __init__(self, root: str | Path, policy=None):
         self.policy = policy or {}
+        self._batch_bases: dict[Path, str | None] = {}
         self.root = Path(root)
         self.files_dir = self.root / "files"
         self.manifest_path = self.root / "manifest.json"
@@ -73,9 +74,14 @@ class Ledger:
         record.updated_at = iso()
         path = self.path_for(record.key)
         payload = record.to_dict()
+        if changes_dir:
+            # Multiple checkpoints in a job share the original data-branch version.
+            artifact = Path(changes_dir) / f"{record.key}.json"
+            if artifact not in self._batch_bases:
+                self._batch_bases[artifact] = sha256_file(path) if path.exists() else None
         atomic_write_json(path, payload)
         if changes_dir:
-            atomic_write_json(Path(changes_dir) / f"{record.key}.json", payload)
+            atomic_write_json(artifact, {**payload, "_base_sha256": self._batch_bases[artifact]})
         return path
 
     def delete(self, key: str) -> None:
@@ -100,7 +106,6 @@ class Ledger:
         self,
         path: str | Path,
         name: str | None = None,
-        quorum: int = 3,
         notes: str = "",
     ) -> FileRecord:
         source = Path(path)
@@ -114,7 +119,6 @@ class Ledger:
             size=size,
             sha256=digest,
             sample_hash=sample_hash(first, last),
-            quorum=quorum,
             notes=notes,
         )
         # Same content re-added: keep the existing copies (including any
@@ -169,7 +173,7 @@ class Ledger:
 
     def merge_changes(self, changes_dir: str | Path) -> int:
         """Copy per-file records from a changes directory into the ledger."""
-        changed = 0
+        pending = []
         source = Path(changes_dir)
         if not source.exists():
             return 0
@@ -177,10 +181,14 @@ class Ledger:
             data = read_json(path)
             if not data or data.get("key") != path.stem:
                 raise ValueError("invalid batch record or mismatched file key")
-            record = FileRecord.from_dict(data)
+            target = self.path_for(path.stem)
+            current = sha256_file(target) if target.exists() else None
+            if "_base_sha256" not in data or data["_base_sha256"] != current:
+                raise ValueError(f"Stale batch for {path.stem}. Rerun sync against the latest ledger.")
+            pending.append(FileRecord.from_dict(data))
+        for record in pending:
             self.save(record)
-            changed += 1
-        return changed
+        return len(pending)
 
     def clear(self) -> None:
         if self.files_dir.exists():

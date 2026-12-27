@@ -5,11 +5,10 @@ reflects the state after the MVP push (`main` @ `fec701a`, `data` @ `9e983f1`).
 
 ## What this project is
 
-FileEver keeps **peer copies** of each file on three free file hosts
-(Buzzheavier, ZeroFS, VikingFile). Any healthy copy can be used as a source to
-rebuild a missing copy on another host. There is **no cold-backup tier and no
-paid dependency by explicit user decision**: losing all three copies is accepted
-(only alert, never "recover" from a cold store).
+Local add uploads one readable seed. Actions fills the remaining slots.
+By default Buzzheavier has two distinct verified IDs. ZeroFS and VikingFile
+each have one listing. Only verified readable copies can supply repairs.
+There is no cold store or paid dependency. Alert if no source remains.
 
 Core mechanism: a real browser (Patchright driving system Chrome/Edge, headful
 under `xvfb-run` on CI) clears Cloudflare/Turnstile and **mints a signed direct
@@ -27,7 +26,7 @@ handling details.
 | `fileever/browser.py` | `BrowserMinter` (patchright), per-host `mint_*`, curl_cffi fast path for Buzzheavier |
 | `fileever/hosts/*.py` | Upload adapters (public APIs, anonymous or bearer account id); each accepts a resume `cursor` and reports per-part progress |
 | `fileever/http.py` | `probe_range` (GET+Range, **not HEAD** — HEAD is 403 on some S3-backed links), part reads, sample hash |
-| `fileever/service.py` | `add` / `adopt` / `check` / `keepalive` / `repair` / `refresh` / `sync` orchestration; `add` uploads one seed host (`add_hosts`, default 1) and CI replicates; persists `part_cursor` between parts |
+| `fileever/service.py` | `add` / `adopt` / `check` / `keepalive` / `repair` / `sync` orchestration; `add` uploads one readable seed and CI replicates; persists `part_cursor` between parts |
 | `fileever/ledger.py` | Per-file JSON records under `data/files/<2-hex>/<key>.json` + `manifest.json` |
 | `fileever/queue.py` | Due-queue selection, batch planning |
 | `fileever/cli.py` | All commands; `--json` for CI consumption |
@@ -36,16 +35,15 @@ handling details.
 
 ## Hard invariants — do not break these
 
-1. **A Cloudflare/Turnstile challenge is not a dead file.** Only an explicit
-   404/410 (ideally confirmed twice) may set `status=missing`. 403/429/5xx and
-   browser failures set `status=unknown`. `repair` is triggered by
-   `ok_count < quorum` only.
+1. One explicit HTTP 404 or two consecutive 410 responses mark a link missing.
+   Challenges, 403, 429, 5xx and browser failures are unknown. Repair missing
+   slots from a verified readable copy, including absent write-only listings.
 2. **The browser never downloads file bytes.** It mints a link and hands back
    URL + cookies + UA. Bytes flow through `httpx` Range requests. This is what
    makes 100 GB files possible on a 14 GB runner.
 3. **Sample-hash verification on repair.** `sample_hash` is
    `sha256(first 64 KiB || last 64 KiB)`. Repair verifies the source before
-   upload and the target after upload; a mismatch marks `repair_failed` instead
+   upload and readable targets after upload; a mismatch marks `repair_failed` instead
    of propagating corruption.
 4. **Readability probe uses GET+Range (`probe_range`), not HEAD.** HEAD returns
    403 on VikingFile's S3 redirect even when GET works (this was a real bug).
@@ -61,21 +59,8 @@ handling details.
 ## Current limitations (known, accepted for MVP)
 
 - **Resume is local only.** New runners cannot resume partial uploads.
-- **Turnstile per-site behaviour (2026-12-14 verified live):** ZeroFS's widget
-  issues tokens to a stealth browser (patchright + token-poll + at most one
-  checkbox click — hammering the checkbox resets the loop and was the old
-  bug). VikingFile's widget refuses to issue tokens entirely on both local
-  Edge and CI Chrome (invisible mode, checkbox unreachable, 180 s patience
-  tested) — for VikingFile the reliable path is solver-API injection
-  (`CAPSOLVER_API_KEY` / `TWOCAPTCHA_API_KEY`, opt-in paid, injects via the
-  page's global `cloudflareCallback`). CI retest with the no-hammering code
-  is still pending.
-- ZeroFS free retention = 15 days inactive, VikingFile = 15 days without
-  download; `next_refresh` (default 10 days) triggers a same-host re-upload.
-  A 1-byte Range **does** count as activity (verified: ZeroFS page counter went
-  0 → 1 after a probe).
-- Buzzheavier has no published retention policy; existing Keeper behaviour
-  (last-byte ping) is assumed.
+- Listing checks cannot establish download access or guarantee retention.
+- Healthy links are never re-uploaded on a timer.
 - Selectors in `browser.py` are the fragile part; a host redesign only touches
   that adapter.
 
@@ -107,9 +92,9 @@ python -m fileever init
 python -m compileall -q fileever tests
 python -m unittest discover -s tests -v
 
-# add a new local file: one seed copy locally (add_hosts), CI fills the rest
+# add a new local file: one seed copy locally, CI fills the rest
 python -m fileever add ./file.bin                  # seed -> first enabled host
-python -m fileever add ./file.bin --hosts a,b      # explicit hosts override
+python -m fileever add ./file.bin --host buzzheavier
 
 # adopt existing host copies without downloading (sample hash from ranges)
 python -m fileever adopt --host buzzheavier --id <id> --repair
@@ -119,7 +104,7 @@ python -m fileever adopt-links --file links.txt --host buzzheavier --limit 20
 python -m fileever check --due --limit 20
 python -m fileever keepalive --due --limit 20
 python -m fileever repair --limit 5
-python -m fileever sync --limit 20          # due checks + refreshes + repairs
+python -m fileever sync --limit 20          # due checks + repairs
 python -m fileever status
 
 # debug a direct link (no file bytes downloaded)

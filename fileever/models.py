@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from .config import DEFAULT_POLICY
 from .util import iso
 
 # Copy status values.
@@ -54,7 +55,7 @@ class Copy:
             "last_checked": self.last_checked,
             "last_ok": self.last_ok,
             "next_check": self.next_check,
-            "next_refresh": self.next_refresh,
+            "next_refresh": self.next_refresh if self.pending_id else None,
             "error": self.error,
             "fingerprint": self.fingerprint,
             "missing_hits": self.missing_hits,
@@ -93,17 +94,15 @@ class FileRecord:
     size: int
     sha256: str | None = None
     sample_hash: str | None = None
-    quorum: int = 3
     copies: list[Copy] = field(default_factory=list)
     created_at: str = field(default_factory=lambda: iso())
     updated_at: str = field(default_factory=lambda: iso())
     notes: str = ""
-    policy: dict[str, str] = field(default_factory=dict)
+    policy: dict[str, str] = field(default_factory=lambda: DEFAULT_POLICY.copy())
 
     def configure(self, policy: dict[str, str]) -> None:
         if not policy:
             return
-        self.quorum = 2 * list(policy.values()).count("read_write")
         for c in self.copies:
             if c.host not in policy or self.policy.get(c.host) == policy[c.host]:
                 continue
@@ -116,19 +115,28 @@ class FileRecord:
 
     def slots(self, hosts):
         for host in dict.fromkeys(hosts):
-            if self.policy and host not in self.policy:
+            if host not in self.policy:
                 continue
             yield host, 1
             if self.policy.get(host) == "read_write":
                 yield host, 2
 
+    def active(self, c: Copy) -> bool:
+        mode = self.policy.get(c.host)
+        return mode is not None and (c.slot == 1 or (c.slot == 2 and mode == "read_write"))
+
     def readable(self, c: Copy) -> bool:
-        return not self.policy or self.policy.get(c.host) == "read_write"
+        return self.active(c) and self.policy[c.host] == "read_write"
 
     @property
     def ok_copies(self) -> list[Copy]:
         unique = {(c.host, c.id): c for c in self.copies if c.status == OK and c.id and self.readable(c)}
         return list(unique.values())
+
+    @property
+    def quorum(self) -> int:
+        """Derived readable target retained for ledger and CLI consumers."""
+        return 2 * list(self.policy.values()).count("read_write")
 
     @property
     def ok_count(self) -> int:
@@ -179,10 +187,11 @@ class FileRecord:
             sha256=data.get("sha256"),
             sample_hash=data.get("sample_hash"),
             policy=data.get("replica_policy", {}),
-            quorum=int(data.get("quorum") or 3),
             created_at=str(data.get("created_at") or iso()),
             updated_at=str(data.get("updated_at") or iso()),
             notes=str(data.get("notes") or ""),
         )
         record.copies = [Copy.from_dict(c) for c in data.get("copies", [])]
+        if not record.policy:
+            record.configure(DEFAULT_POLICY)
         return record

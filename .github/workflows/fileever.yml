@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       verify_only:
-        description: 'Check existing copies now without uploads or refreshes'
+        description: 'Check existing copies now without uploads'
         type: boolean
         default: false
       limit:

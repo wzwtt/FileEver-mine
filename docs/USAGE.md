@@ -33,14 +33,14 @@ browser, which is what makes 100 GB files possible without a big disk.
 ```
 you (local)                 GitHub Actions (every 6 h, or manual)
 ───────────                 ───────────────────────────────────
-add  ──► 2 links      ──►   sync: check copies, refresh retention,
+add  ──► 1 seed       ──►   sync: verify seed, add its sibling,
 push ledger                 replicate to remaining hosts, repair losses
 ```
 
-One selected platform (`add_hosts: 1`) can require two uploads.
-Use the same policy locally and on Actions runners. The built-in defaults
-apply without config.yml. Use `replica_policy: legacy` only for old
-single-link deployments that still use a numeric quorum.
+Only one readable seed is uploaded locally. Use the same role configuration
+locally and in Actions. The defaults apply without config.yml. Remove old
+`add_hosts`, `quorum`, `refresh_interval_days` and `replica_policy: legacy`
+settings. Existing IDs are retained when old ledgers are read.
 
 ---
 
@@ -121,8 +121,8 @@ python -m fileever --data-dir ../fileever-data add "D:\videos\trip-2026.mkv"
 What happens, step by step:
 
 1. The file is hashed (content-addressed key) and a ledger record is created.
-2. It uploads two independent links on the first readable host.
-3. After the ledger is pushed, Actions populates the other platforms.
+2. It uploads one seed to the first readable host and verifies it.
+3. After the ledger is pushed, Actions adds the second readable link and populates the other platforms.
 
 Example output (abbreviated):
 
@@ -132,8 +132,7 @@ Example output (abbreviated):
   "name": "probe.bin",
   "size": 1024,
   "copies": [
-    {"host": "buzzheavier", "slot": 1, "status": "ok", "id": "example1"},
-    {"host": "buzzheavier", "slot": 2, "status": "ok", "id": "example2"}
+    {"host": "buzzheavier", "slot": 1, "status": "ok", "id": "example1"}
   ]
 }
 ```
@@ -175,7 +174,7 @@ byte zero. Public records and change artifacts omit upload sessions.
 The sync workflow checks health after committing changes, including on idle
 runs. The summary omits filenames and direct links. A degraded result can
 persist while a copy waits for its next check. HTTP 404 immediately marks the link missing. Scheduled sync rechecks an initial HTTP 410. Network or browser failures reset the confirmation count.
-Refresh keeps the existing ID until the replacement passes verification.
+A stale batch cannot overwrite a newer record. Rerun sync after a merge conflict.
 
 ---
 
@@ -257,8 +256,7 @@ Safety rules the robot obeys (and you should too):
 - Read sources and readable destinations must pass size and sample checks.
   A write-only destination is checked for listing presence only.
 
-The default read/write refresh interval is ten days. FileEver retains
-the previous link until its replacement passes verification. Write-only
+Healthy links are checked without periodic re-uploads. Write-only
 hosts receive presence checks only. A listing check might not extend
 retention. Confirmed losses trigger uploads from readable copies.
 
@@ -279,8 +277,7 @@ sessions are ignored. SHA-256 integrity checks remain enabled.
 - **Chunking**: files transfer as `part_size_mb` (default 64 MiB) parts, read
   via HTTP Range from the source and streamed into the target's upload API.
   No whole-file download, ever.
-- **Local time** depends on the number of uploads. The default sends
-  twice the file size to the first readable provider.
+- **Local upload** sends the file once to one readable provider.
 - **Actions time**: replication happens on CI runners (faster pipes, 14 GB
   disk is enough because nothing is buffered whole). Each matrix job has a
   6-hour limit; a new runner must restart incomplete transfers.
@@ -317,20 +314,20 @@ fileever [--config PATH] [--data-dir DIR] <command> ...
 | Command | Purpose | Notable flags |
 |---|---|---|
 | `init` | create config + data dir + manifest | |
-| `add PATH` | hash, record, upload selected links | `--hosts a,b`, `--name`, `--notes`, `--no-verify`, `--json` |
+| `add PATH` | hash, record, upload one seed | `--host buzzheavier`, `--name`, `--notes`, `--no-verify`, `--json` |
 | `adopt --host H --id ID` | register an existing host copy | `--name`, `--size`, `--repair`, `--json` |
 | `adopt-links --file F` | adopt many links from a text file | `--host` (for bare ids), `--repair`, `--limit` |
 | `check` | verify copies are readable | `--key`, `--host`, `--due`, `--limit` |
 | `keepalive` | same as check (activity ping) | same |
 | `repair` | fill missing links | `--key`, `--hosts`, `--limit` |
-| `sync` | checks + refreshes + repairs for due files | `--key`, `--batch-file`, `--host`, `--limit` |
+| `sync` | checks + repairs for due files | `--key`, `--batch-file`, `--host`, `--limit` |
 | `status` | ledger overview | `--json` |
 | `plan` | build due batches (CI internal) | `--host`, `--limit`, `--batch-size`, `--batches-dir` |
 | `merge` | merge change records (CI internal) | `--changes-dir` |
 | `mint HOST ID` | debug: print a direct link | |
 
-`--json` on most commands emits machine-readable output. Exit code `0` only
-when at least one copy exists/was created.
+`--json` on most commands emits machine-readable output. By default `add` succeeds once a readable seed is verified. With `--no-verify`,
+an uploaded ID suffices. Use `status --health` to check all required slots.
 
 ---
 
@@ -347,8 +344,6 @@ part_size_mb: 64            # upload chunk size
 timeout: 60                 # HTTP timeout (s)
 upload_workers: 2           # parallel part uploads per host
 check_interval_days: 1      # readability re-check cadence
-refresh_interval_days: 10   # same-host re-upload before retention expiry
-add_hosts: 1                # local add uploads: N | [list] | "all"
 browser:
   headless: false           # keep false; CI uses xvfb-run
   channel: chrome           # chrome | msedge (falls back automatically)
@@ -401,7 +396,7 @@ directory or point its skill configuration at it.
 Use the FileEver sync workflow's `verify_only` checkbox, or run
 `python -m fileever sync --verify-only --json`. This forces a keepalive
 and sample check on existing unconfirmed and healthy IDs, including those
-not due yet. It updates the ledger and skips uploads and refreshes.
+not due yet. It updates the ledger and skips uploads.
 The normal schedule still uses the configured check interval (one day
 by default). When no source is readable, blocked copies are scheduled for
 another check within six hours, subject to runner availability.

@@ -73,17 +73,78 @@ class PolicyTests(unittest.TestCase):
         self.ledger.save(self.record)
         return copy.id
 
-    def test_two_local_then_one_per_write_only(self):
-        self.assertEqual([c.id for c in self.record.copies], ["1", "2"])
+    def test_one_local_then_three_cloud_uploads(self):
+        self.assertEqual([c.id for c in self.record.copies], ["1"])
+        self.assertEqual(self.uploads, [(None, b"test")])
         self.assertEqual(due_keys([self.record]), [self.record.key])
         r = self.sync()
         self.assertEqual(r.ok_count, 2)
         self.assertEqual([c.status for c in r.copies], [OK, OK, PRESENT, PRESENT])
         self.assertFalse(r.needs_repair)
         self.assertEqual(len(health_row(r)["copies"]), 4)
+        self.assertEqual(self.uploads[1][0], "https://bytes.example/1")
+        self.assertTrue(all(url and body == b"test" for url, body in self.uploads[1:]))
+        self.assertEqual([c.id for c in r.copies], ["1", "2", "3", "4"])
         self.assertEqual(due_keys([r]), [])
         self.assertTrue(all(call.args[0] == BH for call in self.browser.mint.call_args_list))
         self.assertEqual(len(self.uploads), 4)
+
+    def test_fresh_runner_needs_only_published_json(self):
+        import shutil
+        from fileever.cli import main
+        from contextlib import redirect_stdout
+        import io
+
+        root = self.path.parent
+        runner = root / "runner"
+        shutil.copytree(self.ledger.root, runner)
+        self.path.unlink()
+        batches, changes = root / "batches", root / "changes"
+        base = ["--config", str(root / "defaults.yml"), "--data-dir", str(runner)]
+        with redirect_stdout(io.StringIO()), patch("fileever.service.BrowserMinter", return_value=self.browser), patch(
+            "fileever.service.make_client", side_effect=lambda *args: httpx.Client(transport=httpx.MockTransport(self.transport))
+        ):
+            self.assertEqual(main([*base, "plan", "--batches-dir", str(batches)]), 0)
+            self.assertEqual(main([*base, "sync", "--batch-file", str(batches / "batch-1.json"),
+                                   "--changes-dir", str(changes), "--json"]), 0)
+            base[-1] = str(self.ledger.root)
+            self.assertEqual(main([*base, "merge", "--changes-dir", str(changes)]), 0)
+            self.assertEqual(main([*base, "status", "--health"]), 0)
+            for command in ("check", "keepalive"):
+                self.assertEqual(main([*base, command, "--json"]), 0)
+        self.assertEqual([url is None for url, _ in self.uploads], [True, False, False, False])
+        self.assertFalse(self.ledger.load(self.record.key).needs_repair)
+
+    def test_repeat_add_reuses_seed_and_surviving_sibling(self):
+        self.service.add_file(self.path)
+        self.assertEqual(len(self.uploads), 1)
+        self.sync()
+        self.expire(BH)
+        self.service._link_cache.clear()
+        self.service.sync([self.record.key], verify_only=True)
+        self.service.add_file(self.path)
+        self.assertEqual(len(self.uploads), 4)
+        self.assertFalse(self.sync().needs_repair)
+        self.assertEqual(self.uploads[-1][0], "https://bytes.example/2")
+
+    def test_reseed_after_total_loss(self):
+        for c in self.sync().copies:
+            self.expire(c.host, c.slot)
+        self.assertTrue(all(c.status == "lost" for c in self.sync().copies))
+        r = self.service.add_file(self.path)
+        self.assertEqual(r.ok_count, 1)
+        self.assertEqual(due_keys([r]), [r.key])
+        self.assertFalse(self.sync().needs_repair)
+        self.assertEqual([url is None for url, _ in self.uploads[4:]], [True, False, False, False])
+
+    def test_healthy_links_do_not_rotate_on_old_deadline(self):
+        for c in self.sync().copies:
+            c.next_check = None
+            c.next_refresh = "2000-01-01T00:00:00Z"
+        self.ledger.save(self.record)
+        self.assertFalse(self.sync().needs_repair)
+        self.assertEqual(len(self.uploads), 4)
+        self.assertEqual(due_keys([self.record]), [])
 
     def test_both_slots_recover_from_the_other(self):
         self.sync()

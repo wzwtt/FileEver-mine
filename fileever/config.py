@@ -11,15 +11,11 @@ DEFAULT_POLICY = {"buzzheavier": "read_write", "zerofs": "write_only", "vikingfi
 
 DEFAULTS: dict[str, Any] = {
     "data_dir": "./data",
-    "quorum": 3,
     "batch_size": 20,
     "part_size_mb": 64,
     "timeout": 60,
     "upload_workers": 2,
     "check_interval_days": 1,
-    "refresh_interval_days": 10,
-    # Local `add` uploads to this many hosts only; Actions fills the rest.
-    "add_hosts": 1,
     "browser": {
         "headless": False,
         "channel": "chrome",
@@ -55,10 +51,6 @@ class Config:
         return Path(env or self.raw.get("data_dir") or "./data").expanduser()
 
     @property
-    def quorum(self) -> int:
-        return int(self.raw.get("quorum") or 3)
-
-    @property
     def batch_size(self) -> int:
         return int(self.raw.get("batch_size") or 20)
 
@@ -79,32 +71,6 @@ class Config:
         return int(self.raw.get("check_interval_days") or 1)
 
     @property
-    def refresh_interval_days(self) -> int:
-        return int(self.raw.get("refresh_interval_days") or 10)
-
-    @property
-    def add_hosts(self) -> list[str] | int | str:
-        """Hosts a local `add` uploads to.
-
-        - int N: the first N enabled hosts (default 1 — upload locally once,
-          let the Actions robot replicate to the remaining hosts).
-        - list: exactly these host names.
-        - "all": every enabled host (the old behaviour).
-        The CLI `--hosts` flag overrides this.
-        """
-        raw = self.raw.get("add_hosts", 1)
-        if isinstance(raw, str):
-            if raw.strip().lower() in ("all", "*"):
-                return "all"
-            return [raw.strip()]
-        if isinstance(raw, list):
-            return [str(h).strip() for h in raw if str(h).strip()]
-        try:
-            return max(1, int(raw))
-        except (TypeError, ValueError):
-            return 1
-
-    @property
     def browser(self) -> dict[str, Any]:
         return self.raw.get("browser") or {}
 
@@ -123,7 +89,7 @@ class Config:
     def policy(self) -> dict[str, str]:
         overrides = self.raw.get("replica_policy", {})
         if overrides == "legacy":
-            return {}
+            raise ValueError("replica_policy: legacy was removed. Set read_write or write_only per host.")
         if not isinstance(overrides, dict) or set(overrides) - DEFAULT_POLICY.keys():
             raise ValueError("Invalid replica_policy host")
         modes = {**DEFAULT_POLICY, **overrides}
