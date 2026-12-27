@@ -261,6 +261,24 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual([url for url, _ in self.uploads[-2:]],
                          ["https://bytes.example/" + self.record.copy_for(h).id for h in (BH, Z)])
 
+    def test_minified_listing_matches_only_real_download_controls(self):
+        self.sync()
+        for html, status in [
+            ("<button hx-post=download hx-swap=none id=download-btn>Get</button>", PRESENT),
+            ("<button id='download-btn'>Get</button>", PRESENT),
+            ("""<script>let s = '<button id="download-btn">';</script>""", UNKNOWN),
+            ("<!-- <button id=download-btn> -->", UNKNOWN),
+            ("<button data-id=download-btn>Get</button>", UNKNOWN),
+            ("<button id=download-btn-other>Get</button>", UNKNOWN),
+        ]:
+            with self.subTest(html=html):
+                self.service.client.close()
+                self.service.client = httpx.Client(transport=httpx.MockTransport(
+                    lambda request: httpx.Response(200, html=html)))
+                copy = self.record.copy_for(Z)
+                self.assertEqual(self.service.check_copy(self.record, copy).status, status)
+        self.assertEqual(len(self.uploads), 4)
+
     def test_write_only_page_probe_rejects_generic_html(self):
         self.sync()
         self.service.client.close()

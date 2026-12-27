@@ -4,6 +4,7 @@ import threading
 import time
 from dataclasses import replace
 from datetime import timedelta
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Iterable
 
@@ -17,6 +18,19 @@ from .ledger import Ledger
 from .queue import can_upload, checkable, terminal_loss
 from .models import Copy, FileRecord, LOST, MISSING, OK, PRESENT, REPAIR_FAILED, SUPERSEDED, UNKNOWN
 from .util import sample_hash, add_days, iso, utcnow
+
+
+class _ListingParser(HTMLParser):
+    """Match an actual control, including unquoted IDs in minified HTML."""
+
+    def __init__(self, marker: str):
+        super().__init__()
+        self.marker = marker
+        self.found = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("button", "a", "input") and ("id", self.marker) in attrs:
+            self.found = True
 
 
 class FileEverService:
@@ -293,7 +307,6 @@ class FileEverService:
                 return
         # A negative API result alone is inconclusive. Require a file page
         # 404/410 for deletion, and a recognizable download control for presence.
-        import re
         url = self._public_url(copy.host, copy.id)
         markers = {"zerofs": "download-btn", "vikingfile": "download-link", "buzzheavier": "hx-get"}
         with self.client.stream("GET", url, follow_redirects=False) as response:
@@ -310,7 +323,9 @@ class FileEverService:
             if copy.host == "buzzheavier":
                 found = f"/{copy.id}/download" in html and "hx-get" in html
             else:
-                found = re.search(r"""\bid\s*=\s*["']""" + markers[copy.host] + """["']""", html)
+                parser = _ListingParser(markers[copy.host])
+                parser.feed(html)
+                found = parser.found
             if not found:
                 raise Transient("unrecognized file page")
 
