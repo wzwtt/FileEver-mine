@@ -71,18 +71,17 @@ cd ../fileever-data && git add files manifest.json && git commit -m "sync" && gi
 
 Interpreting copy statuses: `ok` healthy; `unknown` challenge/network — retry
 later, never repair on it; `missing` explicit 404/410 — repair from a peer;
-`repair_failed` upload failed — retries next run, resumes from last part.
+`repair_failed` upload failed — retries when due, with local resume only.
 
-## Privacy switches (public repos)
+## Public ledger
 
-- `FILEEVER_NAME_KEY` env/secret (any random string) pseudonymizes the public
-  ledger: names → `anon:<hmac>`, ledger keys and sample hashes keyed, and
-  `sha256`/host-page URLs withheld from disk. Set it BEFORE the first
-  `add`/`adopt`. CLI output shows pseudonyms while it is set.
-- `upload_anon_names: true` in config.yml uploads files under
-  `anon-<digest>.<ext>` so host pages never show real filenames.
-- `add_hosts: 1` (default) keeps local uploads to one seed copy; `all`
-  restores uploading to every host. CLI `--hosts a,b` overrides per run.
+Uploads use the supplied filename. A public ledger exposes filenames,
+sizes, file IDs, page links and checksums. Anyone with a link may be able
+to download the contents. Only upload files suitable for public sharing.
+
+Old aliases cannot be reversed. Legacy keyed samples cannot be verified:
+re-add the original file to create a fresh record. Old encrypted upload
+sessions are ignored. SHA-256 integrity checks remain enabled.
 
 ## Troubleshooting
 

@@ -3,9 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from .anon import ledger_name, redaction_key
 from .util import iso
-from .cursor import seal
 
 # Copy status values.
 OK = "ok"
@@ -44,12 +42,12 @@ class Copy:
     def label(self) -> str:
         return self.host if self.slot == 1 else f"{self.host}#{self.slot}"
 
-    def to_dict(self, record_key: str = "") -> dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "host": self.host,
             "slot": self.slot,
             "id": self.id,
-            "url": "" if redaction_key() is not None else self.url,
+            "url": self.url,
             "read_mode": self.read_mode,
             "status": self.status,
             "size": self.size,
@@ -57,7 +55,6 @@ class Copy:
             "last_ok": self.last_ok,
             "next_check": self.next_check,
             "next_refresh": self.next_refresh,
-            "part_cursor": seal(self.part_cursor, record_key, self.label),
             "error": self.error,
             "fingerprint": self.fingerprint,
             "missing_hits": self.missing_hits,
@@ -84,7 +81,6 @@ class Copy:
             last_ok=data.get("last_ok"),
             next_check=None if legacy_missing else data.get("next_check"),
             next_refresh=data.get("next_refresh"),
-            part_cursor=data.get("part_cursor"),
             error=data.get("error"),
             fingerprint=data.get("fingerprint"),
         )
@@ -102,11 +98,6 @@ class FileRecord:
     created_at: str = field(default_factory=lambda: iso())
     updated_at: str = field(default_factory=lambda: iso())
     notes: str = ""
-    # Plaintext file name for the current run only; never serialized. Keeps the
-    # real name available for uploads while the ledger persists a pseudonym
-    # (see fileever/anon.py).
-    plain_name: str | None = field(default=None, repr=False, compare=False)
-
     policy: dict[str, str] = field(default_factory=dict)
 
     def configure(self, policy: dict[str, str]) -> None:
@@ -165,22 +156,18 @@ class FileRecord:
         self.updated_at = iso()
 
     def to_dict(self) -> dict[str, Any]:
-        # With a redaction key set, the full content hash and the host page URL
-        # are withheld from disk: both would defeat the pseudonym (the URL page
-        # shows the real filename; the hash fingerprints the content).
-        private = redaction_key() is not None
         return {
             "key": self.key,
-            "name": ledger_name(self.name),
+            "name": self.name,
             "size": self.size,
-            "sha256": None if private else self.sha256,
+            "sha256": self.sha256,
             "sample_hash": self.sample_hash,
             "quorum": self.quorum,
             "replica_policy": self.policy,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
             "notes": self.notes,
-            "copies": [c.to_dict(self.key) for c in self.copies],
+            "copies": [c.to_dict() for c in self.copies],
         }
 
     @classmethod

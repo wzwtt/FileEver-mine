@@ -10,15 +10,13 @@ from typing import Iterable
 from . import progress
 from .browser import BrowserMinter, DirectLink
 from .config import Config
-from .cursor import unseal
 from .errors import Challenge, NotFound, SessionExpired, Transient, UploadError
 from .hosts import HttpSource, LocalSource, get_adapter
 from .http import make_client, probe_range, sample_windows_from_http
-from .anon import ledger_name, sample_matches, tag_sample, upload_pseudonym
 from .ledger import Ledger
 from .queue import can_upload
 from .models import Copy, FileRecord, LOST, MISSING, OK, PRESENT, REPAIR_FAILED, SUPERSEDED, UNKNOWN
-from .util import add_days, iso, utcnow
+from .util import sample_hash, add_days, iso, utcnow
 
 
 class FileEverService:
@@ -125,20 +123,13 @@ class FileEverService:
     # Upload plumbing (resume + progress persistence)
     # ------------------------------------------------------------------
 
-    def _upload_name(self, record: FileRecord) -> str:
-        """Filename for uploads: real name, host-page pseudonym, or ledger name."""
-        name = record.plain_name or record.name
-        if self.config.upload_anon_names:
-            return upload_pseudonym(name)
-        return name
-
     def _sample_ok(self, record: FileRecord, link: DirectLink) -> bool:
         """Re-read the sample windows from a link and compare to the ledger.
 
         Raises on network errors; returns False on a content mismatch.
         """
         first, last = sample_windows_from_http(self.client, link.url, record.size, link.headers)
-        return sample_matches(record.sample_hash, first, last)
+        return record.sample_hash == sample_hash(first, last)
 
     def _save_part_cursor(self, record: FileRecord, copy: Copy, state: dict | None) -> None:
         """Persist per-part progress so a later run can resume the transfer."""
@@ -152,6 +143,7 @@ class FileEverService:
                     return
                 if len(previous.get("etags", {})) > len(state.get("etags", {})):
                     return
+            self.ledger.save_cursor(record, copy, state)
             copy.part_cursor = state
             record.upsert_copy(copy)
             self.ledger.save(record, self.changes_dir)
@@ -169,7 +161,7 @@ class FileEverService:
         On SessionExpired the stored cursor is cleared so the next run restarts
         the transfer from scratch instead of hitting the same dead session.
         """
-        prog = progress.UploadProgress(f"[{copy.host}] {ledger_name(record.name)}")
+        prog = progress.UploadProgress(f"[{copy.host}] {record.name}")
         prog.set_totals(0, size)
 
         def _pcb(phase: str, done: int, total: int) -> None:
@@ -178,9 +170,9 @@ class FileEverService:
         try:
             result = adapter.upload(
                 source,
-                self._upload_name(record),
+                record.name,
                 size,
-                cursor=unseal(copy.part_cursor, record.key, copy.label),
+                cursor=copy.part_cursor,
                 on_progress=lambda state: self._save_part_cursor(record, copy, state),
                 progress_cb=_pcb,
             )
@@ -189,6 +181,7 @@ class FileEverService:
             raise UploadError(f"upload session expired, will restart from scratch: {exc}") from exc
         finally:
             prog.close()
+        self.ledger.save_cursor(record, copy, None)
         copy.part_cursor = None
         return result
 
@@ -246,7 +239,6 @@ class FileEverService:
             size=final_size,
             quorum=self.config.quorum,
         )
-        record.plain_name = final_name
         copy = Copy(
             host=host,
             id=file_id,
@@ -339,6 +331,11 @@ class FileEverService:
                 copy.next_check = add_days(iso(), self.config.check_interval_days)
                 record.upsert_copy(copy)
                 return copy
+            if (record.sample_hash or "").startswith("v2:"):
+                copy.status = UNKNOWN
+                copy.error = "Legacy keyed sample cannot be verified. Re-add the original file."
+                record.upsert_copy(copy)
+                return copy
             link = self._mint(copy.host, copy.id)
             size = probe_range(self.client, link.url, link.headers)
             if not size or (record.size and size != record.size):
@@ -346,7 +343,7 @@ class FileEverService:
             record.size = copy.size = size
             if not record.sample_hash:
                 windows = sample_windows_from_http(self.client, link.url, size, link.headers)
-                record.sample_hash = tag_sample(*windows)
+                record.sample_hash = sample_hash(*windows)
             elif not self._sample_ok(record, link):
                 copy.status = REPAIR_FAILED
                 copy.error = "sample mismatch"

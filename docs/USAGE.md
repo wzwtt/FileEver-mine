@@ -103,7 +103,6 @@ experiments.)
 | `BUZZHEAVIER_ACCOUNT_ID` | upload under your Buzzheavier account |
 | `VIKINGFILE_USER` | upload under your VikingFile account |
 | `FILEEVER_PROXY` | route transfers through a proxy |
-| `FILEEVER_NAME_KEY` | **privacy**: pseudonymize everything identifying in the ledger (see §8) |
 
 ### 3.4 Enable the workflow
 
@@ -164,12 +163,11 @@ remaining copies (or press *Run workflow* to trigger it immediately).
 
 ### Interrupted uploads resume
 
-Set the same random `FILEEVER_NAME_KEY` locally and in Actions secrets before
-adding files. FileEver encrypts upload credentials in each saved `part_cursor`.
-Without the key, sensitive checkpoints are omitted and interrupted transfers
-restart from byte zero. An expired upload session also requires a fresh start.
-Run the same `add` command to resume a local upload. A hard runner failure
-before artifact collection can lose progress since the last committed cursor.
+Rerun the same upload on the same computer and ledger path to resume a
+valid session. FileEver stores temporary credentials in the local user cache
+(`%LOCALAPPDATA%/FileEver/resume` or `~/.cache/FileEver/resume`). Keep that
+directory private. Expired sessions and fresh Actions runners restart at
+byte zero. Public records and change artifacts omit upload sessions.
 
 ### Health reporting
 
@@ -266,39 +264,15 @@ retention. Confirmed losses trigger uploads from readable copies.
 
 ---
 
-## 8. Privacy — using a public repository safely
+## 8. Public ledger
 
-A public repository gives unlimited Actions minutes, so the ledger lives in
-public too. Set the `FILEEVER_NAME_KEY` secret (any random string) and the
-ledger stops leaking content identities:
+Uploads use the supplied filename. A public ledger exposes filenames,
+sizes, file IDs, page links and checksums. Anyone with a link may be able
+to download the contents. Only upload files suitable for public sharing.
 
-| Field in the ledger | Without key | With `FILEEVER_NAME_KEY` |
-|---|---|---|
-| `name` | plaintext | `anon:<16 hex>` (HMAC pseudonym, deterministic) |
-| `key` | `f_<sha256[:16]>` | `f_<HMAC(key, sha256)[:16]>` |
-| `sample_hash` | raw content digest | `v2:<HMAC(key, sample)>` — cannot be tested without the key |
-| `sha256` | full content hash | **withheld** (null) |
-| `url` (host page) | stored | **withheld** — the page would show the real filename |
-| CLI / Actions logs | plaintext names | pseudonyms |
-
-Optional extra: `upload_anon_names: true` in `config.yml` uploads files under
-`anon-<digest>.<ext>` names, so even the **host pages** never show a real
-filename. Recommended together with the key for maximum privacy.
-
-What still remains visible in a public ledger: file sizes, timestamps, host
-ids, copy statuses. VikingFile ids are content-derived hashes (their API
-requires them); they cannot be tested against a candidate file without
-computing the hash of that file.
-
-Notes:
-
-- the mapping is irreversible — keep your own `name → pseudonym` note;
-- set the secret **before** your first `add`/`adopt`; records written without
-  it keep plaintext names;
-- `add`/`adopt` also pseudonymize their CLI output when the key is set, so
-  public Actions logs stay clean.
-
----
+Old aliases cannot be reversed. Legacy keyed samples cannot be verified:
+re-add the original file to create a fresh record. Old encrypted upload
+sessions are ignored. SHA-256 integrity checks remain enabled.
 
 ## 9. Large files in depth
 
@@ -309,7 +283,7 @@ Notes:
   twice the file size to the first readable provider.
 - **Actions time**: replication happens on CI runners (faster pipes, 14 GB
   disk is enough because nothing is buffered whole). Each matrix job has a
-  6-hour limit; resumable cursors make multi-run transfers safe.
+  6-hour limit; a new runner must restart incomplete transfers.
 - **Memory**: big VikingFile parts (1 GB) automatically switch to a single
   worker to stay within runner memory.
 - **Tuning**: `part_size_mb`, `upload_workers`, `timeout` in `config.yml`.
@@ -375,7 +349,6 @@ upload_workers: 2           # parallel part uploads per host
 check_interval_days: 1      # readability re-check cadence
 refresh_interval_days: 10   # same-host re-upload before retention expiry
 add_hosts: 1                # local add uploads: N | [list] | "all"
-upload_anon_names: false    # upload under anon-<digest> filenames
 browser:
   headless: false           # keep false; CI uses xvfb-run
   channel: chrome           # chrome | msedge (falls back automatically)
@@ -389,7 +362,7 @@ hosts:
 
 Environment overrides: `FILEEVER_DATA_DIR`, `FILEEVER_CONFIG`,
 `BUZZHEAVIER_ACCOUNT_ID`, `ZEROOFS_BUCKET_CODE`, `VIKINGFILE_USER`,
-`FILEEVER_PROXY`, `FILEEVER_NAME_KEY`.
+`FILEEVER_PROXY`.
 
 ---
 

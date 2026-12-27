@@ -8,11 +8,10 @@ from unittest.mock import Mock, patch
 
 import httpx
 
-from fileever.anon import tag_sample
+from fileever.util import sample_hash
 from fileever.browser import DirectLink
 from fileever.cli import main
 from fileever.config import Config
-from fileever.cursor import unseal
 from fileever.errors import Challenge, NotFound, Transient
 from fileever.hosts.base import UploadResult
 from fileever.http import read_range
@@ -45,7 +44,7 @@ class RecoveryTests(unittest.TestCase):
         self.seed = Copy("buzzheavier", "seed", status=OK, next_check=LATER)
         self.zero = Copy("zerofs", "zero", next_check=LATER)
         self.viking = Copy("vikingfile", "token", next_check=LATER)
-        self.record = FileRecord("f_test", "private.bin", 4, sample_hash=tag_sample(b"data", b""),
+        self.record = FileRecord("f_test", "private.bin", 4, sample_hash=sample_hash(b"data", b""),
                                  copies=[self.seed, self.zero, self.viking])
 
     def mint(self, host, file_id):
@@ -139,13 +138,14 @@ class RecoveryTests(unittest.TestCase):
 
     def test_secrets_never_written_as_plaintext(self):
         state = {"urls": ["secret-url"], "completion_token": "token-value"}
-        self.zero.part_cursor = state
-        for key in ("", "example-key"):
-            with patch.dict(os.environ, {"FILEEVER_NAME_KEY": key}):
-                path = self.ledger.save(self.record)
-                self.assertNotIn("secret-url", path.read_text())
-                saved = self.ledger.load(self.record.key).copy_for("zerofs")
-                self.assertEqual(unseal(saved.part_cursor, self.record.key, "zerofs"), state if key else None)
+        changes = self.ledger.root / "changes"
+        self.service.changes_dir = changes
+        self.service._save_part_cursor(self.record, self.zero, state)
+        for path in self.ledger.root.rglob("*.json"):
+            self.assertNotIn("secret-url", path.read_text())
+            self.assertNotIn("part_cursor", path.read_text())
+        self.assertEqual(self.ledger.load(self.record.key).copy_for("zerofs").part_cursor, state)
+        self.service._save_part_cursor(self.record, self.zero, None)
 
     def test_invalid_partial_responses(self):
         for span, body in [("bytes 1-2/4", b"ab"), ("bytes 0-1/4", b"a"), ("bytes 0-1/4", b"abc")]:

@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 
 import httpx
 
-from fileever.anon import tag_sample
+from fileever.util import sample_hash
 from fileever.browser import DirectLink
 from fileever.config import Config
 from fileever.ledger import Ledger
@@ -19,7 +19,6 @@ from fileever.util import chunk_ranges
 
 
 class PeerDrill(unittest.TestCase):
-    @patch.dict(os.environ, {"FILEEVER_NAME_KEY": "offline-drill"})
     def test_peer_loss_and_keepalive(self):
         size = int(os.environ.get("FILEEVER_TEST_BYTES", 2**21 + 123))
         config = Config({"replica_policy": "legacy", "part_size_mb": 8 if size > 2**24 else 1, "upload_workers": 2})
@@ -34,7 +33,7 @@ class PeerDrill(unittest.TestCase):
             return hashlib.sha256(body).digest()
 
         expected = {i: digest(data(*span)) for i, span in enumerate(ranges)}
-        sample = tag_sample(data(0, 65536), data(size-65536, 65536))
+        sample = sample_hash(data(0, 65536), data(size-65536, 65536))
 
         def handler(req):
             host = req.url.host.split(".")[0]

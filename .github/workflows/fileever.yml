@@ -98,8 +98,6 @@ jobs:
       BUZZHEAVIER_ACCOUNT_ID: ${{ secrets.BUZZHEAVIER_ACCOUNT_ID }}
       VIKINGFILE_USER: ${{ secrets.VIKINGFILE_USER }}
       FILEEVER_PROXY: ${{ secrets.FILEEVER_PROXY }}
-      # Optional: keeps names pseudonymized if a record is (re)written here.
-      FILEEVER_NAME_KEY: ${{ secrets.FILEEVER_NAME_KEY }}
     steps:
       - uses: actions/checkout@v6
 
@@ -178,9 +176,6 @@ jobs:
           path: incoming
 
       - name: Merge changes
-        env:
-          # Optional: pseudonymizes any plaintext names on merge (safety net).
-          FILEEVER_NAME_KEY: ${{ secrets.FILEEVER_NAME_KEY }}
         run: |
           python -m fileever --data-dir ../fileever-data merge --changes-dir incoming
 

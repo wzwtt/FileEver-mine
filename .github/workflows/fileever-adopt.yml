@@ -77,8 +77,6 @@ jobs:
           FILE_ID: ${{ inputs.id }}
           FILE_NAME: ${{ inputs.name }}
           FILE_SIZE: ${{ inputs.size }}
-          # Optional: pseudonymize file names in the public ledger (see README).
-          FILEEVER_NAME_KEY: ${{ secrets.FILEEVER_NAME_KEY }}
         run: |
           EXTRA=""
           if [ "${{ inputs.repair }}" = "true" ]; then EXTRA="--repair"; fi

@@ -7,7 +7,6 @@ import shutil
 import sys
 from pathlib import Path
 
-from .anon import ledger_name
 from .browser import BrowserMinter
 from .config import load_config
 from .ledger import Ledger
@@ -63,7 +62,7 @@ def cmd_add(args) -> int:
         record = service.add_file(args.path, hosts=hosts, name=args.name, notes=args.notes or "", verify=not args.no_verify)
     data = {
         "key": record.key,
-        "name": ledger_name(record.name),
+        "name": record.name,
         "size": record.size,
         "copies": [{"host": c.host, "slot": c.slot, "status": c.status, "id": c.id, "url": c.url, "error": c.error} for c in record.copies],
     }
@@ -106,7 +105,7 @@ def cmd_adopt(args) -> int:
         )
     data = {
         "key": record.key,
-        "name": ledger_name(record.name),
+        "name": record.name,
         "size": record.size,
         "copies": [{"host": c.host, "slot": c.slot, "status": c.status, "id": c.id, "url": c.url, "error": c.error} for c in record.copies],
     }

@@ -16,7 +16,6 @@ from fileever.errors import Challenge
 
 
 class TransferTests(unittest.TestCase):
-    @patch.dict(os.environ, {"FILEEVER_NAME_KEY": "offline-test-key"})
     def test_resume_across_process_boundaries(self):
         size = int(os.environ.get("FILEEVER_TEST_BYTES", 3 * 1024**2 + 123))
         config = Config({"replica_policy": "legacy", "upload_workers": 1, "part_size_mb": 1})
@@ -60,7 +59,7 @@ class TransferTests(unittest.TestCase):
                         with self.assertRaises(Challenge):
                             service._do_upload(*args)
                         record = Ledger(root).load(record.key)
-                        self.assertIn("sealed", record.copies[0].part_cursor)
+                        self.assertEqual(record.copies[0].part_cursor["done"], [0, 1])
                     else:
                         result = service._do_upload(*args)
                         service._finish_upload(record, record.copies[0], result, verify=False)

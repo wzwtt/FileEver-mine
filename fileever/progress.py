@@ -8,7 +8,7 @@ Two output modes:
   final summary line — ``\\r`` overwriting would corrupt CI logs.
 
 All output is suppressed when quiet (``--json``) so machine-readable output
-stays clean. Labels are pseudonymized at the call site (see fileever/anon.py).
+stays clean.
 """
 
 from __future__ import annotations

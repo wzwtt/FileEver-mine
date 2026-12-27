@@ -1,14 +1,13 @@
 from __future__ import annotations
 
-import hmac
+import os
 import shutil
 from hashlib import sha256
 from pathlib import Path
 from typing import Iterable
 
-from .anon import ledger_name, redaction_key, tag_sample
 from .models import FileRecord, OK
-from .util import atomic_write_json, iso, read_json, safe_name, sha256_file, local_sample
+from .util import atomic_write_json, iso, read_json, safe_name, sha256_file, local_sample, sample_hash
 
 
 class Ledger:
@@ -32,9 +31,26 @@ class Ledger:
         prefix = key[:2] if len(key) >= 2 else "00"
         return self.files_dir / prefix / f"{key}.json"
 
+    def cursor_path(self, record, copy):
+        # Never store upload authorizations inside the Git ledger or CI artifacts.
+        base = Path(os.getenv("LOCALAPPDATA") or Path.home() / ".cache")
+        identity = (str(self.root.resolve()), record.key, record.size, record.sample_hash, copy.label, copy.id)
+        filename = sha256(repr(identity).encode()).hexdigest() + ".json"
+        return base / "FileEver" / "resume" / filename
+
+    def save_cursor(self, record, copy, state):
+        path = self.cursor_path(record, copy)
+        if state is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            atomic_write_json(path, state)
+
     def _decode(self, data):
         record = FileRecord.from_dict(data)
         record.configure(self.policy)
+        for copy in record.copies:
+            copy.part_cursor = read_json(self.cursor_path(record, copy))
         return record
 
     def load(self, key: str) -> FileRecord | None:
@@ -76,12 +92,6 @@ class Ledger:
 
     def new_key(self, content_hash: str | None = None) -> str:
         if content_hash:
-            # Key the content hash so a public ledger cannot confirm that a
-            # specific file is backed up by hashing a candidate copy.
-            key = redaction_key()
-            if key is not None:
-                digest = hmac.new(key, b"fileever-key:" + content_hash.encode(), sha256).hexdigest()[:16]
-                return "f_" + digest
             return "f_" + content_hash[:16]
         import secrets
         return "f_" + secrets.token_hex(8)
@@ -103,7 +113,7 @@ class Ledger:
             name=safe_name(name or source.name),
             size=size,
             sha256=digest,
-            sample_hash=tag_sample(first, last),
+            sample_hash=sample_hash(first, last),
             quorum=quorum,
             notes=notes,
         )
@@ -116,7 +126,6 @@ class Ledger:
             record.policy = existing.policy
             if not notes:
                 record.notes = existing.notes
-        record.plain_name = record.name
         self.save(record)
         return record
 
@@ -125,7 +134,7 @@ class Ledger:
         for record in self.all():
             entries.append({
                 "key": record.key,
-                "name": ledger_name(record.name),
+                "name": record.name,
                 "size": record.size,
                 "quorum": record.quorum,
                 "ok_count": record.ok_count,

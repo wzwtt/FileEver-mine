@@ -227,15 +227,28 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(made, ["vikingfile"])
         self.assertEqual(record.copies[0].host, "vikingfile")
 
-    def test_upload_anon_names_hides_filename(self):
-        config = make_config(self.tmp)
-        config.raw["upload_anon_names"] = True
-        with FileEverService(config, self.ledger) as service:
-            service.add_file(self.src, hosts=["buzzheavier"], verify=False)
+    def test_plain_ledger_and_manifest(self):
+        from hashlib import sha256
+        from fileever.util import sample_hash
+        with FileEverService(self.config, self.ledger) as service:
+            record = service.add_file(self.src, verify=False)
+        digest = sha256(self.src.read_bytes()).hexdigest()
+        self.assertEqual(record.key, "f_" + digest[:16])
+        saved = self.ledger.load(record.key)
+        self.assertEqual(saved.sha256, digest)
+        self.assertEqual(saved.name, self.src.name)
+        self.assertEqual(saved.sample_hash, sample_hash(self.src.read_bytes(), b""))
+        self.assertEqual(saved.copies[0].url, "https://h/x1")
+        self.assertEqual(self.ledger.rebuild_manifest()["files"][0]["name"], self.src.name)
 
-        import re
-        self.assertRegex(self.adapter.calls[0]["name"], r"^anon-[0-9a-f]{16}\.bin$")
-        self.assertNotIn("hello", self.adapter.calls[0]["name"])
+    def test_old_keyed_sample_is_not_accepted(self):
+        record = FileRecord("f_old", "anon:old", 4, sample_hash="v2:old")
+        copy = Copy("buzzheavier", "existing", status="ok")
+        with FileEverService(self.config, self.ledger, browser=mock.Mock()) as service:
+            service.check_copy(record, copy)
+            service.browser.mint.assert_not_called()
+        self.assertEqual(copy.status, UNKNOWN)
+        self.assertEqual(record.sample_hash, "v2:old")
 
     def test_upload_uses_real_name_by_default(self):
         with FileEverService(self.config, self.ledger) as service:
