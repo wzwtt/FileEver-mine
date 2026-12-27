@@ -1,8 +1,30 @@
 {
   "version": 1,
-  "updated_at": "2026-12-27T12:58:56Z",
-  "file_count": 2,
+  "updated_at": "2026-12-27T14:27:13Z",
+  "file_count": 3,
   "files": [
+    {
+      "key": "f_31fd177045ef2a63",
+      "name": "20261121景山公园.tar.gpg",
+      "size": 17322785886,
+      "quorum": 2,
+      "ok_count": 1,
+      "complete": false,
+      "replica_policy": {
+        "buzzheavier": "read_write",
+        "zerofs": "write_only",
+        "vikingfile": "write_only"
+      },
+      "updated_at": "2026-12-27T14:27:13Z",
+      "copies": [
+        {
+          "host": "buzzheavier",
+          "slot": 1,
+          "status": "ok",
+          "next_check": "2026-12-28T14:22:22Z"
+        }
+      ]
+    },
     {
       "key": "f_71230fb8b70fb5b6",
       "name": "anon:e22ffef5614985d8",
