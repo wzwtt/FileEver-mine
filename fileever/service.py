@@ -6,7 +6,7 @@ from dataclasses import replace
 from datetime import timedelta
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Iterable
+from typing import Callable, Iterable
 
 from . import progress
 from .browser import BrowserMinter, DirectLink
@@ -41,6 +41,7 @@ class FileEverService:
         *,
         changes_dir: str | Path | None = None,
         browser: BrowserMinter | None = None,
+        on_progress: Callable[[str, int, int], None] | None = None,
     ):
         self.config = config
         self.ledger = ledger
@@ -48,6 +49,7 @@ class FileEverService:
         self.changes_dir = Path(changes_dir) if changes_dir else None
         self.client = make_client(config.timeout, config.proxy())
         self.browser = browser
+        self.on_progress = on_progress
         self._owns_browser = browser is None
         self._link_cache: dict[tuple[str, str], tuple[float, DirectLink]] = {}
         self._cursor_lock = threading.Lock()
@@ -109,6 +111,8 @@ class FileEverService:
                  and c.status not in (MISSING, LOST, SUPERSEDED)]
         if verify and not record.ok_count:
             for seed in seeds:
+                if self.on_progress:
+                    self.on_progress("verify", 0, 0)
                 self.check_copy(record, seed)
                 if seed.status == OK:
                     break
@@ -178,6 +182,8 @@ class FileEverService:
 
         def _pcb(phase: str, done: int, total: int) -> None:
             prog.update(phase, done, total)
+            if self.on_progress:
+                self.on_progress("upload", done, total)
 
         try:
             result = adapter.upload(
@@ -220,6 +226,8 @@ class FileEverService:
         record.upsert_copy(copy)
         self.ledger.save(record, self.changes_dir)
         if verify:
+            if self.on_progress:
+                self.on_progress("verify", 0, 0)
             self.check_copy(record, copy)
             self.ledger.save(record, self.changes_dir)
 

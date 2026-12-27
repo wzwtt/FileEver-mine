@@ -1,0 +1,2 @@
+FileEver.command text eol=lf
+FileEver.cmd text eol=crlf

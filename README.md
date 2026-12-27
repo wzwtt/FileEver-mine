@@ -2,6 +2,16 @@
 
 Multi-host file copies with browser-assisted direct-link minting.
 
+## 图形上传工具
+
+Windows 双击 **FileEver.cmd**，macOS 双击 **FileEver.command**，Linux 将 **FileEver.command** 作为可执行脚本打开。首次使用请准备带 Tk 的 Python 3.11+、支持 SHA-256 仓库的 Git、Chrome 或 Edge，并配置 Git 登录和 GPG 签名。启动器可创建虚拟环境并安装依赖。
+
+1. 将仓库设为 `wzwtt/FileEver-mine`。程序会在本机记住此设置。
+2. 点击 **选择文件**，可多选。点击 **上传并推送**，确认目标并保留浏览器窗口。按提示完成 GPG 签名。程序只提交验证通过的记录和清单。
+3. 等待定时同步，或点击 **打开 Actions**，按默认设置运行 **FileEver sync**。在 **云端账本 → 刷新账本** 查看结果，双击记录可复制链接。
+
+请保留原件直到副本补齐。签名或推送失败时，重新选择相同文件即可重试。进度保存在 Windows 的 `%LOCALAPPDATA%/FileEver` 或其他平台的 `~/.local/share/FileEver`。程序在临时目录操作账本，不会强制推送。公开账本会显示文件名、校验值和链接，请仅上传可公开的内容。
+
 ## 快速开始 · 上传一个文件
 
 使用 PowerShell 7、Python 3.11+、Chrome 或 Edge，以及支持 SHA-256 仓库的 Git。提交账本需要配置好 GPG 签名。
