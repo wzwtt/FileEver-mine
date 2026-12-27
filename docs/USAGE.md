@@ -13,16 +13,15 @@ FileEver keeps **peer copies** of every file on three free file hosts:
 | Host | Page URL | Upload | Read |
 |---|---|---|---|
 | Buzzheavier | `buzzheavier.com/<id>` | public API (PATCH parts) | curl_cffi fast path or browser |
-| ZeroFS | `zerofs.link/f/<id>/` | public API (presigned PUT) | browser (Turnstile) |
-| VikingFile | `vikingfile.com/f/<id>` | public API (presigned PUT) | browser (Turnstile) |
+| ZeroFS | `zerofs.link/f/<id>/` | public API (presigned PUT) | listing only |
+| VikingFile | `vikingfile.com/f/<id>` | public API (presigned PUT) | metadata only |
 
-The design has two rules that explain everything else:
-
-1. **Any healthy copy can rebuild any other copy.** There is no "primary".
-   If ZeroFS deletes your file, the robot re-uploads it to ZeroFS *from*
-   Buzzheavier — nobody needs the original local file again.
-2. **A file is healthy when it has `quorum` (default 3) readable copies.**
-   Below that, the robot repairs it automatically on the next run.
+Each `read_write` host has two numbered slots with distinct IDs. Both are
+checked independently. Repairs prefer a verified sibling, then another
+readable host. Each `write_only` host has one listing and is never a source.
+A healthy record meets both requirements. Older single-link records use
+slot 1, and sync fills slot 2 when a verified source is available.
+A provider outage can affect both links simultaneously.
 
 A real browser (Patchright driving Chrome/Edge) is used **only to mint signed
 direct links** — it clears Cloudflare/Turnstile, then hands the URL to a plain
@@ -34,13 +33,14 @@ browser, which is what makes 100 GB files possible without a big disk.
 ```
 you (local)                 GitHub Actions (every 6 h, or manual)
 ───────────                 ───────────────────────────────────
-add  ──► 1 seed copy  ──►   sync: check copies, refresh retention,
+add  ──► 2 links      ──►   sync: check copies, refresh retention,
 push ledger                 replicate to remaining hosts, repair losses
 ```
 
-You upload **one seed copy** from your machine (`add_hosts: 1`); the Actions
-robot replicates it to the other hosts, keeps all copies alive, and repairs
-losses — forever, for free on a public repository.
+One selected platform (`add_hosts: 1`) can require two uploads.
+Use the same policy locally and on Actions runners. The built-in defaults
+apply without config.yml. Use `replica_policy: legacy` only for old
+single-link deployments that still use a numeric quorum.
 
 ---
 
@@ -122,13 +122,10 @@ python -m fileever --data-dir ../fileever-data add "D:\videos\trip-2026.mkv"
 What happens, step by step:
 
 1. The file is hashed (content-addressed key) and a ledger record is created.
-2. It uploads **one seed copy** to the first enabled host (Buzzheavier by
-   default, `add_hosts: 1`). A few Edge/Chrome windows may open to clear
-   Cloudflare for the readability check — do not close them.
-3. The record lands with 1/3 copies → `needs_repair` → the robot replicates
-   it to ZeroFS and VikingFile on the next sync run.
+2. It uploads two independent links on the first readable host.
+3. After the ledger is pushed, Actions populates the other platforms.
 
-Real example output (`--json`):
+Example output (abbreviated):
 
 ```json
 {
@@ -136,10 +133,8 @@ Real example output (`--json`):
   "name": "probe.bin",
   "size": 1024,
   "copies": [
-    {"host": "buzzheavier", "status": "ok", "id": "7xfbvc5tkwnc",
-     "url": "https://buzzheavier.com/7xfbvc5tkwnc", "error": null},
-    {"host": "zerofs", "status": "ok", "id": "DBWgfHn",
-     "url": "https://zerofs.link/f/DBWgfHn/", "error": null}
+    {"host": "buzzheavier", "slot": 1, "status": "ok", "id": "example1"},
+    {"host": "buzzheavier", "slot": 2, "status": "ok", "id": "example2"}
   ]
 }
 ```
@@ -148,9 +143,10 @@ Copy statuses you may see:
 
 | Status | Meaning | What happens next |
 |---|---|---|
-| `ok` | readable, size verified, Range probe passed | nothing |
+| `ok` | readable, size and samples verified | check again when due |
+| `present` | write-only listing confirmed | check metadata only |
 | `unknown` | Cloudflare/network got in the way (403/429/5xx, browser failed) | re-checked when due; **never** repaired on this alone |
-| `missing` | two consecutive explicit 404/410 responses | repaired from a healthy peer |
+| `missing` | one HTTP 404 or two consecutive HTTP 410 responses | repaired from a healthy peer |
 | `repair_failed` | upload failed or sample mismatched | resume when due if no ID exists, otherwise verify the same ID |
 | `superseded` / `lost` | historical / every copy gone | informational only |
 
@@ -177,11 +173,10 @@ before artifact collection can lose progress since the last committed cursor.
 
 ### Health reporting
 
-`python -m fileever status --health` returns 1 if any file is below quorum.
+`python -m fileever status --health` returns 1 if any required link is unconfirmed.
 The sync workflow checks health after committing changes, including on idle
 runs. The summary omits filenames and direct links. A degraded result can
-persist while a copy waits for its next check. A first 404/410 is retried
-after one day. Network or browser failures reset the confirmation count.
+persist while a copy waits for its next check. HTTP 404 immediately marks the link missing. Scheduled sync rechecks an initial HTTP 410. Network or browser failures reset the confirmation count.
 Refresh keeps the existing ID until the replacement passes verification.
 
 ---
@@ -227,7 +222,7 @@ python -m fileever --data-dir ../fileever-data status
 # JSON for scripts
 python -m fileever --data-dir ../fileever-data status --json
 
-# manually check copies that are due (default schedule: every 3 days)
+# manually check copies that are due (default schedule: daily)
 python -m fileever --data-dir ../fileever-data check --due --limit 20
 
 # keep-alive ping (counts as download activity on ZeroFS/VikingFile)
@@ -250,8 +245,7 @@ f_88bcf391e2234301   1.0 KB 1/3 buzzheavier:unknown, zerofs:ok, vikingfile:unkno
 
 ## 7. Use case 4 — a copy disappeared
 
-You normally do nothing: `sync` repairs every file whose `ok` copies are
-below `quorum`. To force it locally:
+Sync fills unassigned slots and replaces confirmed losses. To run locally:
 
 ```bash
 python -m fileever --data-dir ../fileever-data repair --limit 5
@@ -260,16 +254,15 @@ python -m fileever --data-dir ../fileever-data repair --key f_88bcf391e2234301
 
 Safety rules the robot obeys (and you should too):
 
-- a Cloudflare challenge is **not** a dead file — only an explicit 404/410
-  marks `missing`, and only `ok_count < quorum` triggers repair;
-- before copying, the source is verified against the ledger's sample hash;
-  after uploading, the new copy is verified the same way — corruption is
-  marked `repair_failed`, never propagated.
+- Treat one HTTP 404 or two consecutive HTTP 410 responses as deletion. A challenge
+  leaves the existing ID in place for a later check.
+- Read sources and readable destinations must pass size and sample checks.
+  A write-only destination is checked for listing presence only.
 
-Free-tier retention: ZeroFS and VikingFile delete files after ~15 days without
-activity. `next_refresh` (default 10 days) triggers a same-host re-upload —
-a small Range probe counts as activity, and the robot keeps everything alive
-as long as it runs on schedule.
+The default read/write refresh interval is ten days. FileEver retains
+the previous link until its replacement passes verification. Write-only
+hosts receive presence checks only. A listing check might not extend
+retention. Confirmed losses trigger uploads from readable copies.
 
 ---
 
@@ -312,8 +305,8 @@ Notes:
 - **Chunking**: files transfer as `part_size_mb` (default 64 MiB) parts, read
   via HTTP Range from the source and streamed into the target's upload API.
   No whole-file download, ever.
-- **Local time**: `add` uploads one seed copy — roughly `size / upload
-  bandwidth`. 100 GB at 30 Mbps ≈ 7–8 h. Run it overnight; it resumes.
+- **Local time** depends on the number of uploads. The default sends
+  twice the file size to the first readable provider.
 - **Actions time**: replication happens on CI runners (faster pipes, 14 GB
   disk is enough because nothing is buffered whole). Each matrix job has a
   6-hour limit; resumable cursors make multi-run transfers safe.
@@ -350,12 +343,12 @@ fileever [--config PATH] [--data-dir DIR] <command> ...
 | Command | Purpose | Notable flags |
 |---|---|---|
 | `init` | create config + data dir + manifest | |
-| `add PATH` | hash, record, upload seed copy | `--hosts a,b`, `--name`, `--notes`, `--no-verify`, `--json` |
+| `add PATH` | hash, record, upload selected links | `--hosts a,b`, `--name`, `--notes`, `--no-verify`, `--json` |
 | `adopt --host H --id ID` | register an existing host copy | `--name`, `--size`, `--repair`, `--json` |
 | `adopt-links --file F` | adopt many links from a text file | `--host` (for bare ids), `--repair`, `--limit` |
 | `check` | verify copies are readable | `--key`, `--host`, `--due`, `--limit` |
 | `keepalive` | same as check (activity ping) | same |
-| `repair` | rebuild copies below quorum | `--key`, `--hosts`, `--limit` |
+| `repair` | fill missing links | `--key`, `--hosts`, `--limit` |
 | `sync` | checks + refreshes + repairs for due files | `--key`, `--batch-file`, `--host`, `--limit` |
 | `status` | ledger overview | `--json` |
 | `plan` | build due batches (CI internal) | `--host`, `--limit`, `--batch-size`, `--batches-dir` |
@@ -371,12 +364,15 @@ when at least one copy exists/was created.
 
 ```yaml
 data_dir: ./data            # ledger location (or FILEEVER_DATA_DIR env)
-quorum: 3                   # healthy = this many ok copies
+replica_policy:
+  buzzheavier: read_write
+  zerofs: write_only
+  vikingfile: write_only
 batch_size: 20              # Actions matrix batch size
 part_size_mb: 64            # upload chunk size
 timeout: 60                 # HTTP timeout (s)
 upload_workers: 2           # parallel part uploads per host
-check_interval_days: 3      # readability re-check cadence
+check_interval_days: 1      # readability re-check cadence
 refresh_interval_days: 10   # same-host re-upload before retention expiry
 add_hosts: 1                # local add uploads: N | [list] | "all"
 upload_anon_names: false    # upload under anon-<digest> filenames
@@ -433,7 +429,7 @@ Use the FileEver sync workflow's `verify_only` checkbox, or run
 `python -m fileever sync --verify-only --json`. This forces a keepalive
 and sample check on existing unconfirmed and healthy IDs, including those
 not due yet. It updates the ledger and skips uploads and refreshes.
-The normal schedule still uses the configured check interval (three days
+The normal schedule still uses the configured check interval (one day
 by default). When no source is readable, blocked copies are scheduled for
 another check within six hours, subject to runner availability.
 
@@ -441,3 +437,8 @@ VikingFile metadata alone cannot restore a file. The browser checks for a
 verification token before waiting for the download link. On a local interactive run, complete
 any required verification in the browser. A blocked download with matching
 metadata appears in `present_but_blocked` and remains outside quorum.
+
+To retire a test record without deleting it, list its exact key on a line
+in `.fileever-ignore` at the repository root. Scheduled plans, automatic
+sync selection and health reporting skip those keys. Normal status still
+lists them. Explicit keys and batch files override this filter.

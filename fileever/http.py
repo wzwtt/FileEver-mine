@@ -31,7 +31,7 @@ def make_client(timeout: float = 60, proxy: str | None = None, headers: dict[str
 def raise_for_status(response: httpx.Response, *, allow_redirects: bool = True) -> None:
     status = response.status_code
     if status in (404, 410):
-        raise NotFound(f"HTTP {status}")
+        raise NotFound(status_code=status)
     if status == 429:
         raise RateLimited(f"HTTP {status}")
     if status in (401, 403):
@@ -75,7 +75,7 @@ def read_range(
                 return b""
             raise RangeNotSupported("Server ignored Range and returned 200")
         if status in (404, 410):
-            raise NotFound(f"HTTP {status}")
+            raise NotFound(status_code=status)
         if status == 429:
             raise RateLimited(f"HTTP {status}")
         if status in (401, 403):
@@ -118,7 +118,7 @@ def probe_range(client: httpx.Client, url: str, headers: dict[str, str] | None =
     with client.stream("GET", url, headers=req_headers) as response:
         status = response.status_code
         if status in (404, 410):
-            raise NotFound(f"HTTP {status}")
+            raise NotFound(status_code=status)
         if status == 429:
             raise RateLimited(f"HTTP {status}")
         if status in (401, 403):
@@ -144,7 +144,7 @@ def probe_range(client: httpx.Client, url: str, headers: dict[str, str] | None =
 def head_size(client: httpx.Client, url: str, headers: dict[str, str] | None = None) -> int | None:
     response = client.head(url, headers=headers or {})
     if response.status_code in (404, 410):
-        raise NotFound(f"HTTP {response.status_code}")
+        raise NotFound(status_code=response.status_code)
     if response.status_code in (401, 403, 429):
         raise_for_status(response)
     if response.status_code >= 400:

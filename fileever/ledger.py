@@ -19,7 +19,8 @@ class Ledger:
     GitHub Actions commit step merge only the records that changed.
     """
 
-    def __init__(self, root: str | Path):
+    def __init__(self, root: str | Path, policy=None):
+        self.policy = policy or {}
         self.root = Path(root)
         self.files_dir = self.root / "files"
         self.manifest_path = self.root / "manifest.json"
@@ -31,9 +32,14 @@ class Ledger:
         prefix = key[:2] if len(key) >= 2 else "00"
         return self.files_dir / prefix / f"{key}.json"
 
+    def _decode(self, data):
+        record = FileRecord.from_dict(data)
+        record.configure(self.policy)
+        return record
+
     def load(self, key: str) -> FileRecord | None:
         data = read_json(self.path_for(key))
-        return FileRecord.from_dict(data) if data else None
+        return self._decode(data) if data else None
 
     def all(self) -> list[FileRecord]:
         records: list[FileRecord] = []
@@ -43,10 +49,11 @@ class Ledger:
             data = read_json(path)
             if not data or data.get("key") != path.stem:
                 raise ValueError("invalid ledger record or mismatched file key")
-            records.append(FileRecord.from_dict(data))
+            records.append(self._decode(data))
         return records
 
     def save(self, record: FileRecord, changes_dir: str | Path | None = None) -> Path:
+        record.configure(self.policy)
         record.updated_at = iso()
         path = self.path_for(record.key)
         payload = record.to_dict()
@@ -106,6 +113,7 @@ class Ledger:
         existing = self.load(key)
         if existing is not None and existing.key == key:
             record.copies = existing.copies
+            record.policy = existing.policy
             if not notes:
                 record.notes = existing.notes
         record.plain_name = record.name
@@ -121,9 +129,11 @@ class Ledger:
                 "size": record.size,
                 "quorum": record.quorum,
                 "ok_count": record.ok_count,
+                "complete": not record.needs_repair,
+                "replica_policy": record.policy,
                 "updated_at": record.updated_at,
                 "copies": [
-                    {"host": c.host, "status": c.status, "next_check": c.next_check}
+                    {"host": c.host, "slot": c.slot, "status": c.status, "next_check": c.next_check}
                     for c in record.copies
                 ],
             })
@@ -138,7 +148,7 @@ class Ledger:
 
     def summary(self) -> dict:
         records = self.all()
-        ok = sum(1 for r in records if r.ok_count >= r.quorum)
+        ok = sum(1 for r in records if not r.needs_repair)
         needs = sum(1 for r in records if r.needs_repair)
         return {
             "files": len(records),

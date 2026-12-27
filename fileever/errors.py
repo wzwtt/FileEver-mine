@@ -10,7 +10,11 @@ class FileEverError(Exception):
 
 
 class NotFound(FileEverError):
-    """The host explicitly says the file no longer exists (404/410)."""
+    """A missing file response, distinct from an expired upload session."""
+
+    def __init__(self, message: str = "", *, status_code: int = 404):
+        super().__init__(message or f"HTTP {status_code}")
+        self.status_code = status_code
 
 
 class Challenge(FileEverError):

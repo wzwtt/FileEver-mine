@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Iterable
 
-from .models import FileRecord, Copy, OK, MISSING, UNKNOWN, REPAIR_FAILED
+from .models import FileRecord, Copy, OK, PRESENT, MISSING, UNKNOWN, REPAIR_FAILED
 from .util import is_due, utcnow
 
 
@@ -79,11 +79,11 @@ def due_keys(
     due = []
     for record in records:
         checks = [c for c in record.copies if c.host in targets and c.id
-                  and (c.pending_id or c.status in (OK, UNKNOWN, REPAIR_FAILED))
+                  and (c.pending_id or c.status in (OK, PRESENT, UNKNOWN, REPAIR_FAILED))
                   and ((c.status != MISSING and is_due(c.next_check, now)) or
-                       ((c.status == OK or c.pending_id) and c.next_refresh and is_due(c.next_refresh, now)))]
+                       (record.readable(c) and (c.status == OK or c.pending_id) and c.next_refresh and is_due(c.next_refresh, now)))]
         repair = record.needs_repair and record.ok_count and any(
-            can_upload(record.copy_for(h), now) for h in targets)
+            can_upload(record.copy_for(h, slot), now) for h, slot in record.slots(targets))
         terminal = record.copies and all(c.status == MISSING and not c.pending_id for c in record.copies)
         if checks or repair or terminal:
             due.append((0 if terminal else 1, record.updated_at, record.key))

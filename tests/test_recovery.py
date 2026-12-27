@@ -30,13 +30,16 @@ class RecoveryTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.ledger = Ledger(tmp.name)
+        config = self.ledger.root / "legacy.yml"
+        config.write_text("replica_policy: legacy")
+        self.enterContext(patch.dict(os.environ, {"FILEEVER_CONFIG": str(config)}))
         self.browser = Mock()
         self.browser.mint.side_effect = self.mint
-        self.fail = {}
+        self.errors_by_id = {}
         self.adapter = Mock()
         self.adapter.upload.return_value = UploadResult("new", "https://example.org/new", 4)
         self.enterContext(patch("fileever.service.get_adapter", return_value=self.adapter))
-        self.service = self.enterContext(FileEverService(Config({}), self.ledger, browser=self.browser))
+        self.service = self.enterContext(FileEverService(Config({"replica_policy": "legacy"}), self.ledger, browser=self.browser))
         self.service.client.close()
         self.service.client = httpx.Client(transport=httpx.MockTransport(self.read))
         self.seed = Copy("buzzheavier", "seed", status=OK, next_check=LATER)
@@ -46,8 +49,8 @@ class RecoveryTests(unittest.TestCase):
                                  copies=[self.seed, self.zero, self.viking])
 
     def mint(self, host, file_id):
-        if file_id in self.fail:
-            raise self.fail[file_id]
+        if file_id in self.errors_by_id:
+            raise self.errors_by_id[file_id]
         return DirectLink(host, file_id, "https://example.org/" + file_id)
 
     def read(self, req):
@@ -76,26 +79,22 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(self.sync().copy_for("zerofs").status, OK)
         self.adapter.upload.assert_not_called()
 
-    def test_two_404s_then_single_repair_and_deferred_verification(self):
+    def test_one_404_then_single_repair_and_deferred_verification(self):
         self.zero.next_check = PAST
-        self.fail.update(zero=NotFound("404"), new=Challenge("token"))
-        first = self.sync().copy_for("zerofs")
-        self.assertEqual((first.status, first.missing_hits), (UNKNOWN, 1))
-        self.adapter.upload.assert_not_called()
-        first.next_check = PAST
-        second = self.sync().copy_for("zerofs")
-        self.assertEqual((second.id, second.status), ("new", UNKNOWN))
-        self.assertIsNone(second.last_ok)
+        self.errors_by_id.update(zero=NotFound("404"), new=Challenge("token"))
+        repaired = self.sync().copy_for("zerofs")
+        self.assertEqual((repaired.id, repaired.status), ("new", UNKNOWN))
+        self.assertIsNone(repaired.last_ok)
         self.assertEqual(due_keys([self.record]), [])
         self.sync()
-        self.fail.clear()
+        self.errors_by_id.clear()
         self.record.copy_for("zerofs").next_check = PAST
         self.assertEqual(self.sync().copy_for("zerofs").status, OK)
         self.adapter.upload.assert_called_once()
 
-    def test_challenge_breaks_404_sequence(self):
-        for exc, hits in [(NotFound(), 1), (Challenge(), 0), (NotFound(), 1)]:
-            self.fail["zero"] = exc
+    def test_challenge_breaks_410_sequence(self):
+        for exc, hits in [(NotFound(status_code=410), 1), (Challenge(), 0), (NotFound(status_code=410), 1)]:
+            self.errors_by_id["zero"] = exc
             self.service.check_copy(self.record, self.zero)
             self.assertEqual((self.zero.status, self.zero.missing_hits), (UNKNOWN, hits))
 
@@ -120,10 +119,10 @@ class RecoveryTests(unittest.TestCase):
 
     def test_refresh_keeps_old_id_until_verified(self):
         self.seed.next_refresh = PAST
-        self.fail["new"] = Challenge()
+        self.errors_by_id["new"] = Challenge()
         old = self.sync().copies[0]
         self.assertEqual((old.id, old.pending_id), ("seed", "new"))
-        self.fail.clear()
+        self.errors_by_id.clear()
         old.next_refresh = PAST
         self.assertEqual(self.sync().copies[0].id, "new")
         self.adapter.upload.assert_called_once()
@@ -169,8 +168,8 @@ class RecoveryTests(unittest.TestCase):
                                                  "url": "https://example.org/put"})
             return httpx.Response(200, json={"file_id": "restored"})
 
-        self.fail["zero"] = NotFound("404")
-        self.fail["token"] = Challenge()
+        self.errors_by_id["zero"] = NotFound("404")
+        self.errors_by_id["token"] = Challenge()
         raw = self.record.to_dict()
         raw["copies"][1]["status"] = MISSING
         del raw["copies"][1]["missing_hits"]
@@ -204,7 +203,7 @@ class RecoveryTests(unittest.TestCase):
             for failed in combinations(hosts, count):
                 with self.subTest(failed=failed):
                     self.service._link_cache.clear()
-                    self.fail = {h: NotFound("404") for h in failed}
+                    self.errors_by_id = {h: NotFound("404") for h in failed}
                     self.record.copies = [Copy(h, h, status=OK, next_check=PAST) for h in hosts]
                     transfers = []
 
@@ -213,11 +212,6 @@ class RecoveryTests(unittest.TestCase):
                         return UploadResult("restored", "https://example.org/restored", size)
 
                     self.adapter.upload.side_effect = upload
-                    first = self.sync()
-                    self.assertEqual(first.ok_count, 3-count)
-                    self.assertEqual(transfers, [])
-                    for h in failed:
-                        first.copy_for(h).next_check = PAST
                     second = self.sync()
                     if count == 3:
                         self.assertTrue(all(c.status == LOST for c in second.copies))
@@ -237,7 +231,7 @@ class RecoveryTests(unittest.TestCase):
         self.seed.next_check = PAST
         self.zero.status = MISSING
         self.zero.next_check = PAST
-        self.fail = {"seed": NotFound(), "token": Challenge()}
+        self.errors_by_id = {"seed": NotFound(), "token": Challenge()}
         self.adapter.exists.return_value = {"exist": True, "hash": "token", "size": 4}
         blocked = self.sync()
         last = blocked.copy_for("vikingfile")
@@ -247,7 +241,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertLessEqual((parse_iso(last.next_check)-utcnow()).total_seconds(), 21600)
         self.assertEqual(due_keys([blocked]), [])
         self.adapter.upload.assert_not_called()
-        self.fail.pop("token")
+        self.errors_by_id.pop("token")
         last.next_check = PAST
         blocked.copy_for("buzzheavier").next_check = PAST
         recovered = self.sync()
@@ -278,7 +272,7 @@ class RecoveryTests(unittest.TestCase):
     def test_verify_only_never_repairs_or_refreshes(self):
         self.seed.next_refresh = PAST
         self.zero.status = MISSING
-        self.fail["token"] = Challenge()
+        self.errors_by_id["token"] = Challenge()
         self.ledger.save(self.record)
         self.service.sync([self.record.key], verify_only=True)
         result = self.ledger.load(self.record.key)

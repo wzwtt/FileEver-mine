@@ -15,6 +15,7 @@ from fileever.service import FileEverService
 
 def make_config(data_dir: str) -> Config:
     return Config({
+        "replica_policy": "legacy",
         "data_dir": data_dir,
         "part_size_mb": 1,
         "timeout": 5,

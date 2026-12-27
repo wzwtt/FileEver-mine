@@ -23,7 +23,7 @@ def _config(args):
 
 def _ledger(config, args) -> Ledger:
     root = Path(args.data_dir) if getattr(args, "data_dir", None) else config.data_dir
-    ledger = Ledger(root)
+    ledger = Ledger(root, config.policy)
     ledger.ensure()
     return ledger
 
@@ -65,7 +65,7 @@ def cmd_add(args) -> int:
         "key": record.key,
         "name": ledger_name(record.name),
         "size": record.size,
-        "copies": [{"host": c.host, "status": c.status, "id": c.id, "url": c.url, "error": c.error} for c in record.copies],
+        "copies": [{"host": c.host, "slot": c.slot, "status": c.status, "id": c.id, "url": c.url, "error": c.error} for c in record.copies],
     }
     _print(data, args.json)
     return 0 if any(c.id for c in record.copies) else 1
@@ -85,7 +85,7 @@ def _select_copies(records, args):
                     continue
             if not copy.id or copy.status in ("superseded", "lost"):
                 continue
-            if args.keepalive and copy.status != OK:
+            if args.keepalive and copy.status not in (OK, "present", "unknown"):
                 continue
             items.append((record, copy))
     if args.limit:
@@ -108,7 +108,7 @@ def cmd_adopt(args) -> int:
         "key": record.key,
         "name": ledger_name(record.name),
         "size": record.size,
-        "copies": [{"host": c.host, "status": c.status, "id": c.id, "url": c.url, "error": c.error} for c in record.copies],
+        "copies": [{"host": c.host, "slot": c.slot, "status": c.status, "id": c.id, "url": c.url, "error": c.error} for c in record.copies],
     }
     ledger.rebuild_manifest()
     _print(data, args.json)
@@ -145,13 +145,13 @@ def cmd_adopt_links(args) -> int:
                     "host": host,
                     "id": file_id,
                     "key": record.key,
-                    "status": "ok" if record.ok_count else "failed",
+                    "status": next(c.status for c in record.copies if c.host == host and c.id == file_id),
                     "copies": record.ok_count,
                 })
             except Exception as exc:  # noqa: BLE001 - one bad link should not stop the rest
                 results.append({"host": host, "id": file_id, "status": "error", "error": str(exc)})
     ledger.rebuild_manifest()
-    _print({"adopted": sum(1 for r in results if r["status"] == "ok"), "results": results}, args.json)
+    _print({"adopted": sum(1 for r in results if r["status"] in ("ok", "present")), "results": results}, args.json)
     return 0
 
 
@@ -182,7 +182,7 @@ def cmd_check(args) -> int:
         for record, copy in items:
             service.check_copy(record, copy)
             ledger.save(record, service.changes_dir)
-            results.append({"key": record.key, "host": copy.host, "id": copy.id, "status": copy.status, "error": copy.error})
+            results.append({"key": record.key, "host": copy.host, "slot": copy.slot, "id": copy.id, "status": copy.status, "error": copy.error})
     ledger.rebuild_manifest()
     _print({"checked": len(results), "results": results} if args.json else f"checked {len(results)} copies", args.json)
     return 0
@@ -198,7 +198,7 @@ def cmd_keepalive(args) -> int:
         for record, copy in items:
             service.keepalive_copy(record, copy)
             ledger.save(record, service.changes_dir)
-            results.append({"key": record.key, "host": copy.host, "id": copy.id, "status": copy.status, "error": copy.error})
+            results.append({"key": record.key, "host": copy.host, "slot": copy.slot, "id": copy.id, "status": copy.status, "error": copy.error})
     ledger.rebuild_manifest()
     _print({"kept_alive": len(results), "results": results} if args.json else f"keepalive {len(results)} copies", args.json)
     return 0
@@ -219,19 +219,28 @@ def cmd_repair(args) -> int:
     with FileEverService(config, ledger, changes_dir=args.changes_dir) as service:
         for record in records:
             service.repair_file(record, hosts=hosts)
-            results.append({"key": record.key, "ok": record.ok_count, "quorum": record.quorum, "status": [(c.host, c.status, c.error) for c in record.copies]})
+            results.append({"key": record.key, "ok": record.ok_count, "quorum": record.quorum, "status": [(c.label, c.status, c.error) for c in record.copies]})
     ledger.rebuild_manifest()
     _print({"repaired": len(results), "results": results} if args.json else f"repair attempted for {len(results)} files", args.json)
     return 0
 
 
+def managed_records(records):
+    path = Path(".fileever-ignore")
+    if not path.is_file():
+        return records
+    excluded = set(path.read_text(encoding="utf-8-sig").split())
+    return [r for r in records if r.key not in excluded]
+
+
 def selected_keys(ledger, config, args):
+    records = managed_records(ledger.all())
     enabled = config.enabled_hosts()
     if args.verify_only:
-        return [r.key for r in ledger.all() if any(
+        return [r.key for r in records if any(
             c.id and c.host in enabled and (not args.host or c.host == args.host)
             and c.status not in ("missing", "lost", "superseded") for c in r.copies)]
-    return due_keys(ledger.all(), host=args.host, enabled=enabled)
+    return due_keys(records, host=args.host, enabled=enabled)
 
 
 def cmd_sync(args) -> int:
@@ -256,15 +265,18 @@ def cmd_sync(args) -> int:
 
 def health_row(record):
     return {"key": record.key, "ok": record.ok_count, "quorum": record.quorum,
-            "copies": {c.host: c.status for c in record.copies},
+            "policy": record.policy,
+            "write_only_present": [c.label for c in record.copies if c.status == "present"],
+            "copies": {c.label: c.status for c in record.copies},
             "present_but_blocked": [c.host for c in record.copies if c.error and c.error.startswith("VikingFile confirms")],
-            "refresh_pending": [c.host for c in record.copies if c.pending_id or (c.status == OK and c.error)]}
+            "refresh_pending": [c.label for c in record.copies if c.pending_id or (c.status == OK and c.error)]}
 
 
 def report_health(records):
     degraded = [r for r in records if r.needs_repair]
+    below = sum(r.ok_count < r.quorum for r in records)
     critical = sum(r.ok_count == 0 for r in records)
-    summary = (f"{len(records)} files, {len(degraded)} below quorum, "
+    summary = (f"{len(records)} files, {below} below quorum, {len(degraded)} incomplete, "
                f"{critical} with no verified copy")
     print(("::error::" if degraded else "") + summary)
     rows = [health_row(r) for r in records if r.needs_repair or any(c.error or c.pending_id for c in r.copies)]
@@ -283,7 +295,7 @@ def cmd_status(args) -> int:
     ledger = _ledger(config, args)
     records = ledger.all()
     if args.health:
-        return report_health(records)
+        return report_health(managed_records(records))
     if args.json:
         _print([
             {
@@ -292,14 +304,16 @@ def cmd_status(args) -> int:
                 "size": r.size,
                 "ok": r.ok_count,
                 "quorum": r.quorum,
-                "copies": [{"host": c.host, "status": c.status, "last_ok": c.last_ok, "error": c.error} for c in r.copies],
+                "policy": r.policy,
+                "complete": not r.needs_repair,
+                "copies": [{"host": c.host, "slot": c.slot, "status": c.status, "last_ok": c.last_ok, "error": c.error} for c in r.copies],
             }
             for r in records
         ], True)
         return 0
     print(f"{'KEY':<20} {'SIZE':>10} {'OK':>3} {'COPIES'}")
     for r in records:
-        copies = ", ".join(f"{c.host}:{c.status}" for c in r.copies)
+        copies = ", ".join(f"{c.label}:{c.status}" for c in r.copies)
         print(f"{r.key:<20} {human_size(r.size):>10} {r.ok_count}/{r.quorum} {copies}")
     print(f"\n{len(records)} files; manifest: {ledger.manifest_path}")
     return 0

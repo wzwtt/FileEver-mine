@@ -22,7 +22,7 @@ class PeerDrill(unittest.TestCase):
     @patch.dict(os.environ, {"FILEEVER_NAME_KEY": "offline-drill"})
     def test_peer_loss_and_keepalive(self):
         size = int(os.environ.get("FILEEVER_TEST_BYTES", 2**21 + 123))
-        config = Config({"part_size_mb": 8 if size > 2**24 else 1, "upload_workers": 2})
+        config = Config({"replica_policy": "legacy", "part_size_mb": 8 if size > 2**24 else 1, "upload_workers": 2})
         ranges = chunk_ranges(size, config.part_size)
         hosts = config.enabled_hosts()
 
@@ -82,16 +82,10 @@ class PeerDrill(unittest.TestCase):
                         record = FileRecord("f_drill", "test", size, sample_hash=sample,
                                             copies=[Copy(h, "old", status=OK) for h in hosts])
                         ledger.save(record)
-                        for attempt in range(2):
-                            with FileEverService(config, ledger, browser=browser) as service:
-                                service.sync([record.key])
-                            record = ledger.load(record.key)
-                            if attempt == 0:
-                                self.assertFalse(any(received.values()))
-                                self.assertEqual(reads, set(hosts)-set(failed))
-                                for h in failed:
-                                    record.copy_for(h).next_check = None
-                                ledger.save(record)
+                        with FileEverService(config, ledger, browser=browser) as service:
+                            service.sync([record.key])
+                        record = ledger.load(record.key)
+                        self.assertEqual(reads, set(hosts) if n < 3 else set())
                         if n == 3:
                             self.assertTrue(all(c.status == LOST for c in record.copies))
                             self.assertFalse(any(received.values()))

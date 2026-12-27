@@ -1,0 +1,249 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+import httpx
+
+from fileever.browser import DirectLink
+from fileever.cli import health_row
+from fileever.config import Config
+from fileever.errors import NotFound
+from fileever.hosts.base import UploadResult
+from fileever.ledger import Ledger
+from fileever.models import MISSING, OK, PRESENT, UNKNOWN, REPAIR_FAILED
+from fileever.queue import due_keys
+from fileever.service import FileEverService
+
+BH, Z, V = "buzzheavier", "zerofs", "vikingfile"
+
+
+class PolicyTests(unittest.TestCase):
+    def setUp(self):
+        tmp = self.enterContext(tempfile.TemporaryDirectory())
+        self.path = Path(tmp) / "seed.bin"
+        self.path.write_bytes(b"test")
+        self.ledger = Ledger(Path(tmp) / "data")
+        self.ledger.ensure()
+        self.browser = Mock()
+        self.browser.mint.side_effect = self.mint
+        self.service = self.enterContext(FileEverService(Config({}), self.ledger, browser=self.browser))
+        self.service.client.close()
+        self.service.client = httpx.Client(transport=httpx.MockTransport(self.transport))
+        self.adapter = Mock()
+        self.adapter.upload.side_effect = self.upload
+        self.adapter.exists.side_effect = lambda fid: None if fid in self.dead else {"exist": True, "hash": fid, "size": 4}
+        self.enterContext(patch("fileever.service.get_adapter", return_value=self.adapter))
+        self.dead = set()
+        self.uploads = []
+        self.requests = []
+        self.page_code = 200
+        self.record = self.service.add_file(self.path)
+
+    def mint(self, host, fid):
+        if fid in self.dead:
+            raise NotFound("HTTP 404")
+        return DirectLink(host, fid, "https://bytes.example/" + fid)
+
+    def transport(self, request):
+        self.requests.append(request)
+        if request.url.host == "bytes.example":
+            a, b = map(int, request.headers["Range"][6:].split("-"))
+            return httpx.Response(206, content=b"test"[a:b+1],
+                                  headers={"Content-Range": f"bytes {a}-{b}/4"})
+        fid = request.url.path.strip("/").split("/")[-1]
+        return httpx.Response(404 if fid in self.dead else self.page_code,
+                              html='<button id="download-btn">Get</button>')
+
+    def upload(self, source, name, size, **kwargs):
+        self.uploads.append((getattr(source, "url", None), source.read(0, size)))
+        fid = str(len(self.uploads))
+        return UploadResult(fid, "https://example.org/" + fid, size)
+
+    def sync(self, host=None):
+        self.service._link_cache.clear()
+        self.service.sync([self.record.key], host)
+        self.record = self.ledger.load(self.record.key)
+        return self.record
+
+    def expire(self, host, slot=1):
+        copy = self.record.copy_for(host, slot)
+        self.dead.add(copy.id)
+        copy.next_check = None
+        self.ledger.save(self.record)
+        return copy.id
+
+    def test_two_local_then_one_per_write_only(self):
+        self.assertEqual([c.id for c in self.record.copies], ["1", "2"])
+        self.assertEqual(due_keys([self.record]), [self.record.key])
+        r = self.sync()
+        self.assertEqual(r.ok_count, 2)
+        self.assertEqual([c.status for c in r.copies], [OK, OK, PRESENT, PRESENT])
+        self.assertFalse(r.needs_repair)
+        self.assertEqual(len(health_row(r)["copies"]), 4)
+        self.assertEqual(due_keys([r]), [])
+        self.assertTrue(all(call.args[0] == BH for call in self.browser.mint.call_args_list))
+        self.assertEqual(len(self.uploads), 4)
+
+    def test_both_slots_recover_from_the_other(self):
+        self.sync()
+        for slot in (1, 2):
+            survivor = self.record.copy_for(BH, 3-slot).id
+            old = self.expire(BH, slot)
+            r = self.sync()
+            self.assertEqual(self.uploads[-1], ("https://bytes.example/" + survivor, b"test"))
+            self.assertNotEqual(r.copy_for(BH, slot).id, old)
+            self.assertEqual(r.copy_for(BH, 3-slot).id, survivor)
+            self.assertFalse(r.needs_repair)
+        self.assertEqual(len(self.uploads), 6)
+
+    def test_both_write_only_rebuilt_by_verified_peer(self):
+        self.sync()
+        for host in (Z, V):
+            old = self.expire(host)
+            r = self.sync(host)
+            self.assertNotEqual(r.copy_for(host).id, old)
+            self.assertEqual(r.copy_for(host).status, PRESENT)
+            self.assertIn(self.uploads[-1][0], ["https://bytes.example/1", "https://bytes.example/2"])
+        self.assertTrue(all(call.args[0] == BH for call in self.browser.mint.call_args_list))
+
+    def test_no_source_preserves_write_only(self):
+        self.sync()
+        for slot in (1, 2):
+            self.expire(BH, slot)
+        r = self.sync()
+        self.assertEqual(r.ok_count, 0)
+        self.assertTrue(r.needs_repair)
+        self.assertEqual([c.status for c in r.copies], [MISSING, MISSING, PRESENT, PRESENT])
+        self.assertEqual(len(self.uploads), 4)
+
+    def test_challenge_does_not_trigger_upload(self):
+        self.sync()
+        self.page_code = 403
+        c = self.record.copy_for(Z)
+        c.next_check = None
+        c.next_refresh = "2000-01-01T00:00:00Z"
+        self.ledger.save(self.record)
+        r = self.sync()
+        self.assertEqual(r.copy_for(Z).status, UNKNOWN)
+        self.assertTrue(r.needs_repair)
+        self.assertEqual(len(self.uploads), 4)
+        self.assertEqual(due_keys([r]), [])
+
+    def test_duplicate_id_not_counted_twice(self):
+        self.sync()
+        self.expire(BH, 2)
+        self.adapter.upload.side_effect = None
+        self.adapter.upload.return_value = UploadResult("1", "", 4)
+        r = self.sync()
+        self.assertEqual(r.ok_count, 1)
+        self.assertEqual(r.copy_for(BH, 2).status, REPAIR_FAILED)
+        self.assertEqual(r.copy_for(BH).id, "1")
+
+    def test_old_record_migrates_without_replacing_existing_ids(self):
+        r = self.sync()
+        old = r.to_dict()
+        old.pop("replica_policy")
+        old["copies"].pop(1)
+        for c in old["copies"]:
+            c.pop("slot")
+            c["status"] = UNKNOWN
+        import json
+        self.ledger.path_for(r.key).write_text(json.dumps(old))
+        self.assertEqual(due_keys(self.ledger.all()), [r.key])
+        r = self.sync()
+        self.assertEqual([r.copy_for(h).id for h in (BH,Z,V)], ["1","3","4"])
+        self.assertEqual(r.copy_for(BH, 2).id, "5")
+        self.assertFalse(r.needs_repair)
+
+    def test_multiple_readable_hosts(self):
+        cfg = Config({"replica_policy": {Z: "read_write"}})
+        self.service.config = cfg
+        self.ledger.policy = cfg.policy
+        r = self.sync()
+        self.assertEqual((r.ok_count, r.quorum), (4, 4))
+        self.assertEqual(len(r.copies), 5)
+        self.assertFalse(r.needs_repair)
+        self.expire(Z)
+        self.sync()
+        self.assertEqual(self.uploads[-1][0], "https://bytes.example/" + r.copy_for(Z, 2).id)
+
+    def test_all_sixteen_link_loss_combinations(self):
+        from itertools import product
+        original = self.sync()
+        for flags in product([False, True], repeat=4):
+            with self.subTest(lost=flags):
+                self.record = type(original).from_dict(original.to_dict())
+                self.dead = {c.id for c, lost in zip(self.record.copies, flags) if lost}
+                for c in self.record.copies:
+                    c.next_check = None
+                self.ledger.save(self.record)
+                prior = len(self.uploads)
+                r = self.sync()
+                no_source = all(flags[:2])
+                self.assertEqual(r.needs_repair, no_source)
+                self.assertEqual(len(self.uploads)-prior, 0 if no_source else sum(flags))
+                if not no_source:
+                    self.assertEqual(r.ok_count, 2)
+                    self.assertTrue(all(c.id not in self.dead for c in r.copies))
+                if all(flags):
+                    self.assertTrue(all(c.status == "lost" for c in r.copies))
+
+    def test_two_platforms_prefer_their_own_surviving_link(self):
+        cfg = Config({"replica_policy": {Z: "read_write"}})
+        self.service.config = cfg
+        self.ledger.policy = cfg.policy
+        self.sync()
+        self.expire(BH, 2)
+        self.expire(Z, 2)
+        self.sync()
+        self.assertEqual([url for url, _ in self.uploads[-2:]],
+                         ["https://bytes.example/" + self.record.copy_for(h).id for h in (BH, Z)])
+
+    def test_write_only_page_probe_rejects_generic_html(self):
+        self.sync()
+        self.service.client.close()
+        self.service.client = httpx.Client(transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, html="<html>challenge</html>")))
+        self.record.copy_for(Z).next_check = None
+        self.ledger.save(self.record)
+        self.assertEqual(self.sync().copy_for(Z).status, UNKNOWN)
+        self.assertEqual(len(self.uploads), 4)
+
+    def test_single_page_404_repairs_without_rechecking_old_link(self):
+        self.sync()
+        old = self.expire(Z)
+        self.requests.clear()
+        restored = self.sync().copy_for(Z)
+        self.assertEqual(restored.status, PRESENT)
+        self.assertNotEqual(restored.id, old)
+        self.assertEqual(sum(r.url.path == f"/f/{old}/" for r in self.requests), 1)
+
+    def test_404_marks_missing_even_in_verify_only(self):
+        self.sync()
+        self.expire(BH, 2)
+        self.service._link_cache.clear()
+        self.service.sync([self.record.key], verify_only=True)
+        dead = self.ledger.load(self.record.key).copy_for(BH, 2)
+        self.assertEqual((dead.status, dead.missing_hits, dead.error), (MISSING, 1, "HTTP 404 confirmed"))
+        self.assertEqual(len(self.uploads), 4)
+
+    def test_410_requires_confirmation(self):
+        self.sync()
+        self.page_code = 410
+        c = self.record.copy_for(Z)
+        self.service.check_copy(self.record, c)
+        self.assertEqual((c.status, c.missing_hits), (UNKNOWN, 1))
+        self.service.check_copy(self.record, c)
+        self.assertEqual((c.status, c.missing_hits), (MISSING, 2))
+
+    def test_retired_key_is_skipped_without_deletion(self):
+        from fileever.cli import selected_keys
+        from contextlib import chdir
+        from types import SimpleNamespace
+        with chdir(self.path.parent):
+            Path(".fileever-ignore").write_text(self.record.key)
+            for verify in (False, True):
+                args = SimpleNamespace(host=None, verify_only=verify)
+                self.assertEqual(selected_keys(self.ledger, self.service.config, args), [])
+            self.assertIsNotNone(self.ledger.load(self.record.key))

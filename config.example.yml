@@ -3,8 +3,12 @@
 
 data_dir: ./data
 
-# How many healthy copies a file should keep.
-quorum: 3
+# read_write keeps two distinct verified links. write_only checks one listing.
+# Use replica_policy: legacy to restore one copy per host and a numeric quorum.
+replica_policy:
+  buzzheavier: read_write
+  zerofs: write_only
+  vikingfile: write_only
 
 # One check/repair batch. The Actions workflow uses this as the matrix batch size.
 batch_size: 20
@@ -19,11 +23,11 @@ timeout: 60
 upload_workers: 2
 
 # Retention-aware scheduling (days).
-check_interval_days: 3
+check_interval_days: 1
 refresh_interval_days: 10
 
-# How many hosts a local `add` uploads to. The default of 1 uploads a single
-# seed copy from your machine and the GitHub Actions robot replicates it to
+# How many hosts a local `add` uploads to. The default of 1 uploads two links
+# to the first readable host from your machine and the GitHub Actions robot replicates it to
 # the remaining hosts (saves your upload time and bandwidth for large files).
 # Use a number (1), an explicit list ([buzzheavier]), or "all" to upload to
 # every enabled host yourself. The CLI --hosts flag overrides this.

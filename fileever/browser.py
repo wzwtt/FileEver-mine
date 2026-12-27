@@ -376,7 +376,7 @@ class BrowserMinter:
         try:
             response = page.goto(f"https://buzzheavier.com/{file_id}", wait_until="domcontentloaded", timeout=self.timeout_ms)
             if response is not None and response.status in (404, 410):
-                raise NotFound(f"Buzzheavier file {file_id} not found")
+                raise NotFound(f"Buzzheavier file {file_id} not found", status_code=response.status)
             if not self._wait_cf_clear(page, timeout_seconds=45.0):
                 raise Challenge("Buzzheavier Cloudflare challenge did not clear")
             page.wait_for_selector('a[hx-get*="download"]', timeout=15000)
@@ -447,7 +447,7 @@ class BrowserMinter:
         try:
             response = page.goto(f"https://zerofs.link/f/{file_id}/", wait_until="domcontentloaded", timeout=self.timeout_ms)
             if response is not None and response.status in (404, 410):
-                raise NotFound(f"ZeroFS file {file_id} not found")
+                raise NotFound(f"ZeroFS file {file_id} not found", status_code=response.status)
             self._solve_turnstile(page, timeout_seconds=90.0)
             ready = self._wait_for(
                 page,
@@ -522,7 +522,7 @@ class BrowserMinter:
         try:
             response = page.goto(f"https://vikingfile.com/f/{file_id}", wait_until="domcontentloaded", timeout=self.timeout_ms)
             if response is not None and response.status in (404, 410):
-                raise NotFound(f"VikingFile file {file_id} not found")
+                raise NotFound(f"VikingFile file {file_id} not found", status_code=response.status)
             self._event("page loaded")
             # Early interaction: the widget's interactive window is early and
             # short; a late click lands on a post-auto-verify, locked checkbox

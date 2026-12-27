@@ -9,13 +9,14 @@ from .cursor import seal
 
 # Copy status values.
 OK = "ok"
+PRESENT = "present"
 UNKNOWN = "unknown"
 MISSING = "missing"
 REPAIR_FAILED = "repair_failed"
 SUPERSEDED = "superseded"
 LOST = "lost"
 
-STATUSES = {OK, UNKNOWN, MISSING, REPAIR_FAILED, SUPERSEDED, LOST}
+STATUSES = {OK, PRESENT, UNKNOWN, MISSING, REPAIR_FAILED, SUPERSEDED, LOST}
 
 
 @dataclass
@@ -37,9 +38,16 @@ class Copy:
     pending_id: str | None = None
     pending_hits: int = 0
 
+    slot: int = 1
+
+    @property
+    def label(self) -> str:
+        return self.host if self.slot == 1 else f"{self.host}#{self.slot}"
+
     def to_dict(self, record_key: str = "") -> dict[str, Any]:
         return {
             "host": self.host,
+            "slot": self.slot,
             "id": self.id,
             "url": "" if redaction_key() is not None else self.url,
             "read_mode": self.read_mode,
@@ -49,7 +57,7 @@ class Copy:
             "last_ok": self.last_ok,
             "next_check": self.next_check,
             "next_refresh": self.next_refresh,
-            "part_cursor": seal(self.part_cursor, record_key, self.host),
+            "part_cursor": seal(self.part_cursor, record_key, self.label),
             "error": self.error,
             "fingerprint": self.fingerprint,
             "missing_hits": self.missing_hits,
@@ -61,11 +69,12 @@ class Copy:
     def from_dict(cls, data: dict[str, Any]) -> "Copy":
         legacy_missing = data.get("status") == MISSING and "missing_hits" not in data
         return cls(
+            slot=int(data.get("slot", 1)),
             host=str(data.get("host", "")),
             id=str(data.get("id", "")),
             url=str(data.get("url", "")),
             read_mode=str(data.get("read_mode", "browser")),
-            # Legacy missing was based on one response. Recheck before replacing.
+            # Legacy records do not distinguish HTTP 404 from 410.
             status=UNKNOWN if legacy_missing else str(data.get("status", UNKNOWN)),
             missing_hits=int(data.get("missing_hits", int(data.get("status") == MISSING))),
             pending_id=data.get("pending_id"),
@@ -98,9 +107,37 @@ class FileRecord:
     # (see fileever/anon.py).
     plain_name: str | None = field(default=None, repr=False, compare=False)
 
+    policy: dict[str, str] = field(default_factory=dict)
+
+    def configure(self, policy: dict[str, str]) -> None:
+        if not policy:
+            return
+        self.quorum = 2 * list(policy.values()).count("read_write")
+        for c in self.copies:
+            if c.host not in policy or self.policy.get(c.host) == policy[c.host]:
+                continue
+            c.next_check = None
+            if c.status in (OK, PRESENT):
+                c.status = UNKNOWN
+            if policy[c.host] == "write_only":
+                c.next_refresh = None
+        self.policy = dict(policy)
+
+    def slots(self, hosts):
+        for host in dict.fromkeys(hosts):
+            if self.policy and host not in self.policy:
+                continue
+            yield host, 1
+            if self.policy.get(host) == "read_write":
+                yield host, 2
+
+    def readable(self, c: Copy) -> bool:
+        return not self.policy or self.policy.get(c.host) == "read_write"
+
     @property
     def ok_copies(self) -> list[Copy]:
-        return [c for c in self.copies if c.status == OK]
+        unique = {(c.host, c.id): c for c in self.copies if c.status == OK and c.id and self.readable(c)}
+        return list(unique.values())
 
     @property
     def ok_count(self) -> int:
@@ -108,16 +145,19 @@ class FileRecord:
 
     @property
     def needs_repair(self) -> bool:
-        return self.ok_count < self.quorum
+        if self.ok_count < self.quorum:
+            return True
+        for host, slot in self.slots(self.policy):
+            c = self.copy_for(host, slot)
+            if not c or not c.id or c.status != (OK if self.readable(c) else PRESENT):
+                return True
+        return False
 
-    def copy_for(self, host: str) -> Copy | None:
-        for copy in self.copies:
-            if copy.host == host:
-                return copy
-        return None
+    def copy_for(self, host: str, slot: int = 1) -> Copy | None:
+        return next((c for c in self.copies if c.host == host and c.slot == slot), None)
 
     def upsert_copy(self, copy: Copy) -> None:
-        existing = self.copy_for(copy.host)
+        existing = self.copy_for(copy.host, copy.slot)
         if existing is None:
             self.copies.append(copy)
         else:
@@ -136,6 +176,7 @@ class FileRecord:
             "sha256": None if private else self.sha256,
             "sample_hash": self.sample_hash,
             "quorum": self.quorum,
+            "replica_policy": self.policy,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
             "notes": self.notes,
@@ -150,6 +191,7 @@ class FileRecord:
             size=int(data.get("size") or 0),
             sha256=data.get("sha256"),
             sample_hash=data.get("sample_hash"),
+            policy=data.get("replica_policy", {}),
             quorum=int(data.get("quorum") or 3),
             created_at=str(data.get("created_at") or iso()),
             updated_at=str(data.get("updated_at") or iso()),

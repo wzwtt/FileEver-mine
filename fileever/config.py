@@ -7,6 +7,8 @@ from typing import Any
 
 import yaml
 
+DEFAULT_POLICY = {"buzzheavier": "read_write", "zerofs": "write_only", "vikingfile": "write_only"}
+
 DEFAULTS: dict[str, Any] = {
     "data_dir": "./data",
     "quorum": 3,
@@ -14,7 +16,7 @@ DEFAULTS: dict[str, Any] = {
     "part_size_mb": 64,
     "timeout": 60,
     "upload_workers": 2,
-    "check_interval_days": 3,
+    "check_interval_days": 1,
     "refresh_interval_days": 10,
     # Local `add` uploads to this many hosts only; Actions fills the rest.
     "add_hosts": 1,
@@ -77,7 +79,7 @@ class Config:
 
     @property
     def check_interval_days(self) -> int:
-        return int(self.raw.get("check_interval_days") or 3)
+        return int(self.raw.get("check_interval_days") or 1)
 
     @property
     def refresh_interval_days(self) -> int:
@@ -133,6 +135,19 @@ class Config:
         elif name == "vikingfile":
             cfg = {**cfg, "user": os.environ.get("VIKINGFILE_USER", cfg.get("user", ""))}
         return cfg
+
+    @property
+    def policy(self) -> dict[str, str]:
+        overrides = self.raw.get("replica_policy", {})
+        if overrides == "legacy":
+            return {}
+        if not isinstance(overrides, dict) or set(overrides) - DEFAULT_POLICY.keys():
+            raise ValueError("Invalid replica_policy host")
+        modes = {**DEFAULT_POLICY, **overrides}
+        policy = {h: modes[h] for h in self.enabled_hosts()}
+        if set(policy.values()) - {"read_write", "write_only"} or "read_write" not in policy.values():
+            raise ValueError("Choose read_write or write_only and enable at least one readable host")
+        return policy
 
     def enabled_hosts(self) -> list[str]:
         hosts = self.raw.get("hosts") or {}

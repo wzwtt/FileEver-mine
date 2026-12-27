@@ -19,7 +19,7 @@ class TransferTests(unittest.TestCase):
     @patch.dict(os.environ, {"FILEEVER_NAME_KEY": "offline-test-key"})
     def test_resume_across_process_boundaries(self):
         size = int(os.environ.get("FILEEVER_TEST_BYTES", 3 * 1024**2 + 123))
-        config = Config({"upload_workers": 1, "part_size_mb": 1})
+        config = Config({"replica_policy": "legacy", "upload_workers": 1, "part_size_mb": 1})
         accepted = []
         received = hashlib.sha256()
         expected = hashlib.sha256()

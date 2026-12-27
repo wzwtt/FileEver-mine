@@ -2,11 +2,11 @@
 
 Multi-host file copies with browser-assisted direct-link minting.
 
-FileEver keeps a per-file ledger and treats Buzzheavier, ZeroFS and VikingFile as
-**peer copies**. Each copy can be checked, keep-alive pinged, and used as a source
-to rebuild a missing copy. There is no cold-backup tier and no paid API: uploads
-go through each host's public API; reads go through a real browser session that
-clears Cloudflare/Turnstile, then hands the signed URL to an HTTP Range client.
+FileEver keeps two readable Buzzheavier links and one listing each on
+ZeroFS and VikingFile. Configure `replica_policy` in `config.yml` to change
+platform roles. A readable sibling is the preferred repair source. Only
+verified readable links can supply bytes for automatic recovery. Presence
+checks do not guarantee retention or download access.
 
 This is a working MVP intended for a public GitHub repository and free Actions
 minutes. It deliberately does not include captcha solving or token forgery: the
@@ -53,10 +53,10 @@ python -m fileever add ./some-file.bin
 python -m fileever status
 ```
 
-`add` uploads **one seed copy** from your machine (config `add_hosts`, default
-`1` — Buzzheavier first). The Actions robot then replicates it to the remaining
-hosts on its next runs, because a file below `quorum` copies is automatically
-refilled from a healthy peer. Large files cost you only a single local upload.
+By default `add` uploads twice to Buzzheavier. `add_hosts` counts platforms.
+After the ledger is pushed, Actions populates ZeroFS and VikingFile once each.
+The default daily patrol checks each link separately. One HTTP 404 or two
+consecutive HTTP 410 responses confirm loss. Challenges and transient failures defer the check.
 
 Upload to specific hosts yourself:
 
@@ -128,13 +128,16 @@ index for planning.
 Copy statuses:
 
 - `ok` — readable, size verified, Range probe succeeded.
+- `present` — confirmed listing on a write-only host, excluded from readable sources.
 - `unknown` — challenge/network error; retry, never repair on this alone.
-- `missing` — two consecutive explicit 404/410 responses.
+- `missing` — one HTTP 404 or two consecutive HTTP 410 responses.
 - `repair_failed` — an upload attempt failed; retry next run.
 - `superseded` / `lost` — historical or all copies gone.
 
-A file needs repair when its `ok` copies are below `quorum` (default 3). A missing
-copy is repaired from any healthy peer, not from a fixed primary.
+A complete record has two distinct verified links per readable host and
+one confirmed listing per write-only host. A write-only listing cannot
+rebuild a file. If both readable links fail, recovery requires another
+readable source. Two links on one provider share the same outage risk.
 
 ## Filename privacy
 
