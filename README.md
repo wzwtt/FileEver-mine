@@ -2,6 +2,70 @@
 
 Multi-host file copies with browser-assisted direct-link minting.
 
+## 快速开始 · 上传一个文件
+
+使用 PowerShell 7、Python 3.11+、Chrome 或 Edge，以及支持 SHA-256 仓库的 Git。提交账本需要配置好 GPG 签名。
+
+### 1. 首次准备
+
+如果已经在本机的 `FileEver` 代码目录，且 `.venv` 已安装依赖，直接从下面的**克隆个人账本**开始。新电脑先执行以下命令。
+
+```powershell
+git clone https://github.com/wzwtt/FileEver-mine.git FileEver-local
+Set-Location FileEver-local
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+**克隆个人账本**，仅需一次。下面明确指定自用仓库，即使本地代码来自模板，也会将账本推到自用仓库。已有 `../fileever-data` 时，先核对它的远端地址和分支。
+
+```powershell
+git clone --single-branch --branch data https://github.com/wzwtt/FileEver-mine.git ../fileever-data
+git -C ../fileever-data remote get-url origin
+git -C ../fileever-data branch --show-current
+```
+
+确认输出为 `wzwtt/FileEver-mine` 的地址和 `data` 分支。原始文件请放在账本目录之外。
+
+### 2. 上传文件
+
+每次新开 PowerShell，先在代码目录执行下面一行，输入与 Actions Secret 同名且**值相同**的原密钥。请勿把密钥写入仓库或命令历史。
+
+```powershell
+$env:FILEEVER_NAME_KEY = Read-Host "FILEEVER_NAME_KEY" -MaskInput
+```
+
+将下面的路径换成你要上传的文件。文件名匿名化不保护文件内容，敏感文件请先自行加密。
+
+```powershell
+$file = 'D:\Backups\example.zip'
+git -C ../fileever-data pull --ff-only && .\.venv\Scripts\python.exe -m fileever --data-dir ../fileever-data add "$file"
+.\.venv\Scripts\python.exe -m fileever --data-dir ../fileever-data status
+```
+
+程序默认向 Buzzheavier 上传两份。验证期间请保留浏览器窗口。检查上传结果中的两个 ID 是否不同，以及新记录是否显示 `buzzheavier:ok` 和 `buzzheavier#2:ok`。中断后可用相同文件和密钥重跑上传命令。若已有未提交的本地进度，请先检查账本目录，避免覆盖本地修改。
+
+### 3. 推送账本，交给 Actions 补齐副本
+
+先检查改动，再提交账本。上传原文件由 FileEver 完成，Git 只提交 JSON 记录和清单。
+
+```powershell
+git -C ../fileever-data status --short
+git -C ../fileever-data add -- files manifest.json && git -C ../fileever-data commit -S -m "Record FileEver upload" && git -C ../fileever-data push origin HEAD:data
+```
+
+打开 [FileEver sync](https://github.com/wzwtt/FileEver-mine/actions/workflows/fileever.yml)，点击 **Run workflow**，选择 `main`，平台留空，不勾选 `verify_only`。也可以等待每六小时一次的定时任务。Actions 会从可读链接向 ZeroFS 和 VikingFile 各复制一份。
+
+任务结束后拉取最新账本，核对刚上传的记录。
+
+```powershell
+git -C ../fileever-data pull --ff-only && .\.venv\Scripts\python.exe -m fileever --data-dir ../fileever-data status
+```
+
+完整记录应显示 **2/2** 个可读链接，同时有 `zerofs:present` 和 `vikingfile:present`。后两者只确认文件存在。以后上传其他文件，重复第 2、3 步即可。省略 `--data-dir` 会默认写入本地 `./data`，线上任务看不到这些记录。
+
+## Overview
+
 FileEver keeps two readable Buzzheavier links and one listing each on
 ZeroFS and VikingFile. Configure `replica_policy` in `config.yml` to change
 platform roles. A readable sibling is the preferred repair source. Only
@@ -44,14 +108,7 @@ python -m pip install -r requirements.txt
 xvfb-run -a -s "-screen 0 1280x1024x24" python -m fileever ...
 ```
 
-## Quick start
-
-```bash
-cp config.example.yml config.yml
-python -m fileever init
-python -m fileever add ./some-file.bin
-python -m fileever status
-```
+## More commands
 
 By default `add` uploads twice to Buzzheavier. `add_hosts` counts platforms.
 After the ledger is pushed, Actions populates ZeroFS and VikingFile once each.
@@ -150,22 +207,20 @@ pseudonyms — `anon:` + the first 16 hex chars of `HMAC-SHA256(key, name)`:
   stay small and re-saves do not churn;
 - irreversible: the plaintext cannot be recovered from the ledger, so keep your
   own `name → pseudonym` note if you need the mapping;
-- uploads still use the real file name while it is known in the current run
-  (`add`, `adopt`); copies recreated in later runs are named by their pseudonym.
+- with the default `upload_anon_names: auto`, a configured key also
+  pseudonymizes filenames on the upload hosts.
 
 Leave the variable unset to store plain names (the previous behaviour).
 
 ## GitHub Actions
 
-The workflow uses a `data` orphan branch as the ledger. Create it once:
+Only for a fresh, clean clone with no existing `data` branch, create the ledger once:
 
 ```bash
-git checkout --orphan data
-git rm -rf .
-mkdir -p files
-git commit --allow-empty -m "init data branch"
-git push origin data
-git checkout main
+git switch --orphan data
+git commit -S --allow-empty -m "Initialize FileEver ledger"
+git push -u origin data
+git switch main
 ```
 
 Then enable the workflow. `plan` selects due files and writes `batches/batch-N.json`;
