@@ -67,8 +67,8 @@ def due_keys(
             (checkable(record, c) and is_due(c.next_check, now)) or
             (record.readable(c) and c.pending_id and is_due(c.next_refresh, now))
         ) for c in record.copies)
-        repair = record.needs_repair and record.ok_count and any(
-            can_upload(record.copy_for(h, slot), now) for h, slot in record.slots(targets))
+        repair = record.needs_repair_at(now) and record.ok_count and any(
+            can_upload(record.copy_for(h, slot), now) for h, slot in record.slots(targets, now))
         terminal = terminal_loss(record)
         if checks or repair or terminal:
             due.append((0 if terminal else 1, record.updated_at, record.key))

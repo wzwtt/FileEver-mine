@@ -117,7 +117,14 @@ class FileEverService:
                 if seed.status == OK:
                     break
         if all(c.status == MISSING for c in seeds):
+            reseeding = record.needs_manual_recovery
             self._upload_local(record, host, source_path, verify=verify)
+            if reseeding and record.copy_for(host).status in (OK, UNKNOWN) and record.copy_for(host).id:
+                # A new local seed after total loss starts a new generation.
+                # Keep the old IDs in Git history, not as immediate third targets.
+                record.third_due.clear()
+                record.copies = [c for c in record.copies if not (
+                    record.readable(c) and c.slot == 3 and c.status in (MISSING, LOST))]
         self.ledger.save(record, self.changes_dir)
         self.ledger.rebuild_manifest()
         return record
@@ -483,6 +490,8 @@ class FileEverService:
             if not record:
                 raise ValueError("planned record missing from ledger")
             before = record.to_dict()
+            manual_before = record.needs_manual_recovery
+            inspected = set()
             had_source = bool(record.ok_count)
             standby = {c.label for c in record.copies if record.readable(c) and c.status == UNKNOWN and not c.missing_hits}
             targets = [h for h in self.config.enabled_hosts() if not host or host == h]
@@ -491,12 +500,14 @@ class FileEverService:
                     continue
                 if verify_only:
                     if checkable(record, copy):
+                        inspected.add(copy.label)
                         self.check_copy(record, copy)
                     continue
                 if record.readable(copy) and copy.pending_id and _due(copy.next_refresh):
                     standby.discard(copy.label)
                     self._verify_pending(record, copy)
                 elif checkable(record, copy) and _due(copy.next_check):
+                    inspected.add(copy.label)
                     standby.discard(copy.label)
                     self.check_copy(record, copy)
                     # Confirm a new 410 with a fresh page before repairing in this run.
@@ -513,6 +524,13 @@ class FileEverService:
                             if copy.status == OK:
                                 self.repair_file(record, targets)
                                 break
+            # On confirmed loss, refresh the other listings even if their daily
+            # checks are not due yet. Never use them as byte sources.
+            if not manual_before and record.needs_manual_recovery:
+                for copy in record.copies:
+                    if (copy.label not in inspected and not record.readable(copy)
+                            and checkable(record, copy)):
+                        self.check_copy(record, copy)
             if not record.ok_count:
                 critical_retry = iso(utcnow() + timedelta(hours=6))
                 for copy in record.copies:

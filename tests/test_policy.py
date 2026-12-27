@@ -1,4 +1,9 @@
+import io
+import os
 import tempfile
+from contextlib import redirect_stdout
+from datetime import timedelta
+from itertools import product
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -6,7 +11,7 @@ from unittest.mock import Mock, patch
 import httpx
 
 from fileever.browser import DirectLink
-from fileever.cli import health_row
+from fileever.cli import health_row, report_health, manual_links
 from fileever.config import Config
 from fileever.errors import NotFound
 from fileever.hosts.base import UploadResult
@@ -14,6 +19,7 @@ from fileever.ledger import Ledger
 from fileever.models import MISSING, OK, PRESENT, UNKNOWN, REPAIR_FAILED
 from fileever.queue import due_keys
 from fileever.service import FileEverService
+from fileever.util import add_days, parse_iso
 
 BH, Z, V = "buzzheavier", "zerofs", "vikingfile"
 
@@ -89,11 +95,165 @@ class PolicyTests(unittest.TestCase):
         self.assertTrue(all(call.args[0] == BH for call in self.browser.mint.call_args_list))
         self.assertEqual(len(self.uploads), 4)
 
+    def test_third_due_exactly_once_after_verified_pair(self):
+        r = self.sync()
+        due = r.third_due[BH]
+        self.assertEqual(due, add_days(r.copy_for(BH, 2).last_ok, 3))
+        self.assertEqual(r.waiting_thirds, {BH: due})
+        with redirect_stdout(io.StringIO()), patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}):
+            self.assertEqual(report_health([r]), 0)
+        deadline = parse_iso(due)
+        with patch("fileever.util.utcnow", return_value=deadline - timedelta(seconds=1)):
+            r = self.sync()
+            self.assertEqual(r.third_due[BH], due)
+            self.assertEqual(len(self.uploads), 4)
+            self.assertEqual(due_keys([r]), [])
+            self.assertEqual(due_keys([r], now=deadline), [r.key])
+            self.assertEqual(due_keys([r], host=Z, now=deadline), [])
+        with patch("fileever.util.utcnow", return_value=deadline):
+            r = self.ledger.load(r.key)
+            self.assertEqual((r.quorum, r.needs_repair), (3, True))
+            self.service.sync([r.key], verify_only=True)
+            self.assertEqual(len(self.uploads), 4)
+            r = self.sync()
+            self.assertFalse(r.needs_repair)
+            self.assertEqual(r.waiting_thirds, {})
+            self.assertEqual(r.ok_count, 3)
+            self.assertEqual(len({c.id for c in r.ok_copies}), 3)
+            self.assertEqual(len(self.uploads), 5)
+            self.assertIn(self.uploads[-1][0], ["https://bytes.example/1", "https://bytes.example/2"])
+            self.sync()
+            self.assertEqual(len(self.uploads), 5)
+
+    def mature(self):
+        r = self.sync()
+        r.third_due[BH] = "2000-01-01T00:00:00Z"
+        self.ledger.save(r)
+        return self.sync()
+
+    def test_legacy_pair_anchor_survives_patrol_and_readd(self):
+        import json
+        r = self.sync()
+        old = r.to_dict()
+        del old["third_due"]
+        self.ledger.path_for(r.key).write_text(json.dumps(old))
+        migrated = self.ledger.load(r.key)
+        self.assertEqual(migrated.third_due, r.third_due)
+        self.expire(BH, 2)
+        self.sync()
+        self.assertEqual(self.service.add_file(self.path).third_due, r.third_due)
+
+    def test_all_32_mature_loss_combinations(self):
+        original = self.mature()
+        self.assertEqual(len(original.copies), 5)
+        for flags in product([False, True], repeat=5):
+            with self.subTest(lost=flags):
+                r = type(original).from_dict(original.to_dict())
+                self.dead = {c.id for c, lost in zip(r.copies, flags) if lost}
+                for c in r.copies:
+                    c.next_check = None
+                no_source = all(c.id in self.dead for c in r.ok_copies)
+                self.ledger.save(r)
+                before = len(self.uploads)
+                result = self.sync()
+                self.assertEqual(result.needs_repair, no_source)
+                self.assertEqual(result.needs_manual_recovery, no_source)
+                self.assertEqual(result.lost_triples, [BH] if no_source else [])
+                self.assertEqual(len(self.uploads) - before, 0 if no_source else sum(flags))
+                if no_source:
+                    self.assertEqual(set(manual_links(result)), {
+                        c.host for c in original.copies if c.host != BH and c.id not in self.dead})
+                else:
+                    self.assertEqual(result.ok_count, 3)
+                    self.assertTrue(all(c.id not in self.dead for c in result.copies))
+
+    def test_loss_rechecks_listings_and_alerts_only_confirmed_public_urls(self):
+        r = self.mature()
+        for n in (1, 2, 3):
+            self.expire(BH, n)
+        self.dead.add(r.copy_for(Z).id)  # Listing was present and is not due yet.
+        r.copy_for(V).url = "https://example.org/unsafe?token=secret"
+        self.ledger.save(r)
+        r = self.sync()
+        self.assertEqual(r.copy_for(Z).status, MISSING)
+        summary = self.path.parent / "summary.md"
+        with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}), redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(report_health([r]), 1)
+        self.assertIn("::error title=FileEver::", out.getvalue())
+        for text in (out.getvalue(), summary.read_text(encoding="utf-8")):
+            self.assertIn("三份可读副本均已丢失", text)
+            self.assertIn("https://vikingfile.com/f/4", text)
+            self.assertNotIn("zerofs.link", text)
+            self.assertNotIn("secret", text)
+            self.assertNotIn(r.name, text)
+        self.assertEqual(len(self.uploads), 5)
+        self.service.add_file(self.path)
+        r = self.sync()
+        self.assertEqual(r.ok_count, 2)
+        self.assertIn(BH, r.waiting_thirds)
+        self.assertFalse(r.needs_repair)
+
+    def test_actions_command_returns_error_with_both_links_or_explicit_empty_message(self):
+        from fileever.cli import main
+        self.mature()
+        for n in (1, 2, 3):
+            self.expire(BH, n)
+        self.sync()
+        summary = self.path.parent / "actions.md"
+        for gone in (False, True):
+            if gone:
+                self.expire(Z)
+                self.expire(V)
+                self.sync()
+            summary.write_text("")
+            with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}), redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(main(["--data-dir", str(self.ledger.root), "status", "--health"]), 1)
+            report = summary.read_text(encoding="utf-8")
+            for text in (out.getvalue(), report):
+                if gone:
+                    self.assertNotIn("https://", text)
+                    self.assertIn("没有确认存在", text)
+                else:
+                    self.assertIn("https://zerofs.link/f/3/", text)
+                    self.assertIn("https://vikingfile.com/f/4", text)
+            if not gone:
+                self.assertIn("[zerofs](https://zerofs.link/f/3/)", report)
+
+    def test_unknown_third_does_not_claim_total_loss(self):
+        from fileever.errors import Challenge
+        r = self.mature()
+        for slot in (1, 2):
+            self.expire(BH, slot)
+        r.copy_for(BH, 3).next_check = None
+        self.ledger.save(r)
+        def mint(host, fid):
+            if fid not in self.dead:
+                raise Challenge()
+            return self.mint(host, fid)
+        self.browser.mint.side_effect = mint
+        result = self.sync()
+        self.assertEqual(result.copy_for(BH, 3).status, UNKNOWN)
+        self.assertFalse(result.needs_manual_recovery)
+        self.assertEqual(manual_links(result), {})
+        self.assertEqual(len(self.uploads), 5)
+
+    def test_independent_third_deadlines(self):
+        cfg = Config({"replica_policy": {Z: "read_write"}})
+        self.service.config = cfg
+        self.ledger.policy = cfg.policy
+        r = self.sync()
+        self.assertEqual(set(r.third_due), {BH, Z})
+        r.third_due[Z] = "2000-01-01T00:00:00Z"
+        self.ledger.save(r)
+        r = self.sync()
+        self.assertEqual((r.quorum, r.ok_count), (5, 5))
+        self.assertIsNone(r.copy_for(BH, 3))
+        self.assertEqual(r.copy_for(Z, 3).status, OK)
+        self.assertTrue(self.uploads[-1][0].endswith(tuple("/" + r.copy_for(Z, i).id for i in (1, 2))))
+
     def test_fresh_runner_needs_only_published_json(self):
         import shutil
         from fileever.cli import main
-        from contextlib import redirect_stdout
-        import io
 
         root = self.path.parent
         runner = root / "runner"
@@ -230,7 +390,6 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(self.uploads[-1][0], "https://bytes.example/" + r.copy_for(Z, 2).id)
 
     def test_all_sixteen_link_loss_combinations(self):
-        from itertools import product
         original = self.sync()
         for flags in product([False, True], repeat=4):
             with self.subTest(lost=flags):

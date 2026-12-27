@@ -6,7 +6,10 @@ reflects the state after the MVP push (`main` @ `fec701a`, `data` @ `9e983f1`).
 ## What this project is
 
 Local add uploads one readable seed. Actions fills the remaining slots.
-By default Buzzheavier has two distinct verified IDs. ZeroFS and VikingFile
+By default Buzzheavier has two verified IDs initially and a third 72 hours
+after both are verified. Repair confirmed losses immediately once a slot
+exists. If all readable links are lost, fail the Actions health check and
+report confirmed listing URLs for manual transfer. ZeroFS and VikingFile
 each have one listing. Only verified readable copies can supply repairs.
 There is no cold store or paid dependency. Alert if no source remains.
 

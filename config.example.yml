@@ -3,8 +3,9 @@
 
 data_dir: ./data
 
-# read_write keeps two distinct verified links. write_only checks one listing.
-# Local add sends one seed. Actions fills all other slots after the ledger push.
+# read_write starts with two verified IDs and adds a third after 72 hours.
+# write_only checks one listing.
+# Local add sends one seed. Actions fills the remaining slots when due.
 replica_policy:
   buzzheavier: read_write
   zerofs: write_only

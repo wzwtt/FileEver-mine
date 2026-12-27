@@ -66,11 +66,13 @@ git -C ../fileever-data add -- files manifest.json && git -C ../fileever-data co
 git -C ../fileever-data pull --ff-only && .\.venv\Scripts\python.exe -m fileever --data-dir ../fileever-data status
 ```
 
-完整记录应显示 **2/2** 个可读链接，同时有 `zerofs:present` 和 `vikingfile:present`。后两者只确认文件存在。以后上传其他文件，重复第 2、3 步即可。省略 `--data-dir` 会默认写入本地 `./data`，线上任务看不到这些记录。
+前两份通过验证后，**2/2** 个可读链接加上 `zerofs:present` 和 `vikingfile:present` 即为正常。后两者只确认文件存在。满 72 小时后的首次同步会补齐第三份，届时应显示 **3/3**。如果可读副本全部确认丢失，请查看 Actions 错误和任务摘要中的人工转存链接，手动下载、核对 SHA-256 后重新上传。
+
+以后上传其他文件，重复第 2、3 步即可。省略 `--data-dir` 会默认写入本地 `./data`，线上任务看不到这些记录。
 
 ## Overview
 
-FileEver keeps two readable Buzzheavier links and one listing each on
+FileEver builds up to three readable Buzzheavier links and one listing each on
 ZeroFS and VikingFile. Configure `replica_policy` in `config.yml` to change
 platform roles. The gitignored config only applies locally. Use the same
 roles on the runner when customizing the defaults. A readable sibling is the preferred repair source. Only
@@ -116,7 +118,7 @@ xvfb-run -a -s "-screen 0 1280x1024x24" python -m fileever ...
 ## More commands
 
 Local `add` uploads one seed to a readable host. After you push the ledger,
-Actions fills every missing slot. Healthy links keep their IDs.
+Actions fills every due slot. Healthy links keep their IDs.
 The default daily patrol checks each link separately. One HTTP 404 or two
 consecutive HTTP 410 responses confirm loss. Challenges and transient failures defer the check.
 
@@ -195,10 +197,17 @@ Copy statuses:
 - `repair_failed` — an upload attempt failed; retry next run.
 - `superseded` / `lost` — historical or all copies gone.
 
-A complete record has two distinct verified links per readable host and
-one confirmed listing per write-only host. A write-only listing cannot
-rebuild a file. If both readable links fail, recovery requires another
-readable source. Two links on one provider share the same outage risk.
+Each readable host has its own 72-hour timer. It starts when two distinct
+links pass verification. Routine checks and repairs do not reset it. Once
+the third link exists, sync restores any missing links immediately from a
+verified survivor. Links on one provider still share outage risk.
+
+If all readable links are confirmed gone, Actions saves the ledger, fails
+the health check and lists the remaining confirmed file pages in its error
+and job summary. Download the original manually from a surviving host,
+verify its SHA-256 against the ledger, then upload it through the desktop
+app or `add`. This starts a new three-day cycle. A listing alone cannot
+guarantee a successful download.
 
 ## Public ledger
 

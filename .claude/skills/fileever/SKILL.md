@@ -8,15 +8,17 @@ description: Operate FileEver — multi-host file backups (Buzzheavier/ZeroFS/Vi
 FileEver keeps peer copies of files on three free hosts (Buzzheavier, ZeroFS,
 VikingFile) with a JSON ledger on a `data` git branch. A GitHub Actions robot
 checks due links and repairs missing slots every 6 h. Local add uploads one
-seed. The default targets are two verified Buzzheavier links and one listing
-each on ZeroFS and VikingFile. Only verified readable links supply repairs.
+seed. Keep two Buzzheavier links initially, add the third 72 hours after
+both pass verification, and keep one listing each on ZeroFS and VikingFile.
+Only verified readable links supply repairs. On total readable loss, check
+the Actions error and job summary for manual transfer links.
 
 Full manual: `docs/USAGE.md` in the repository. Repo invariants: `AGENTS.md`.
 
 ## Hard invariants — never violate
 
 1. One 404 or two consecutive 410 responses mark a link missing. Challenges
-   stay unknown. Repair missing slots even when the readable pair is healthy.
+   stay unknown. Repair missing slots even when all readable slots are healthy.
 2. The browser never downloads file bytes — it only mints direct links.
    Bytes stream via `httpx` Range requests in chunks.
 3. Repairs verify a source against the ledger sample hash before upload and

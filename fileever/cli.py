@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -10,7 +11,7 @@ from pathlib import Path
 from .browser import BrowserMinter
 from .config import load_config
 from .ledger import Ledger
-from .models import OK, UNKNOWN
+from .models import OK, PRESENT, UNKNOWN
 from .queue import checkable, due_copies, due_keys, files_needing_repair, plan_batches
 from .service import FileEverService
 from .util import human_size, iso
@@ -238,9 +239,21 @@ def cmd_sync(args) -> int:
     return 0
 
 
+def manual_links(record):
+    """Only trusted public listing URLs, never cached direct links or tokens."""
+    if not record.needs_manual_recovery:
+        return {}
+    return {c.host: FileEverService._public_url(c.host, c.id)
+            for c in record.copies if c.status == PRESENT and record.active(c)
+            and record.policy[c.host] == "write_only" and re.fullmatch(r"[A-Za-z0-9_-]+", c.id)}
+
+
 def health_row(record):
     return {"key": record.key, "ok": record.ok_count, "quorum": record.quorum,
             "policy": record.policy,
+            "waiting_thirds": record.waiting_thirds,
+            "manual_recovery": record.needs_manual_recovery,
+            "manual_links": manual_links(record),
             "write_only_present": [c.label for c in record.copies if c.status == "present"],
             "copies": {c.label: c.status for c in record.copies},
             "present_but_blocked": [c.host for c in record.copies if c.error and c.error.startswith("VikingFile confirms")],
@@ -254,12 +267,28 @@ def report_health(records):
     summary = (f"{len(records)} files, {below} below quorum, {len(degraded)} incomplete, "
                f"{critical} with no verified copy")
     print(("::error::" if degraded else "") + summary)
+    alerts = []
+    for r in degraded:
+        if not r.needs_manual_recovery:
+            continue
+        key = re.sub(r"[^a-zA-Z0-9_-]", "_", r.key)
+        reason = "三份可读副本均已丢失" if r.lost_triples else "现有可读副本均已丢失"
+        links = manual_links(r)
+        action = ("请从下列页面手动下载原文件，再用 FileEver 上传。仅确认页面存在，下载未验证。"
+                  if links else "没有确认存在的其他平台链接，请使用本地原文件重新上传。")
+        title = f"{key} {reason}，需要人工转存"
+        print(f"::error title=FileEver::{title}。{action} " + " ".join(links.values()))
+        alerts.extend([f"### {title}", action, ""])
+        alerts.extend(f"- [{host}]({url})" for host, url in links.items())
+        alerts.append("")
     rows = [health_row(r) for r in records if r.needs_repair or any(c.error or c.pending_id for c in r.copies)]
     for row in rows[:100]:
         print(json.dumps(row))
     if path := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(path, "a", encoding="utf-8") as output:
             print("### FileEver health", summary, sep="\n\n", file=output)
+            if alerts:
+                print("\n".join(alerts), file=output)
             for row in rows[:100]:
                 print("    " + json.dumps(row), file=output)
     return 1 if degraded else 0
@@ -279,6 +308,8 @@ def cmd_status(args) -> int:
                 "size": r.size,
                 "ok": r.ok_count,
                 "quorum": r.quorum,
+                "waiting_thirds": r.waiting_thirds,
+                "manual_links": manual_links(r),
                 "policy": r.policy,
                 "complete": not r.needs_repair,
                 "copies": [{"host": c.host, "slot": c.slot, "status": c.status, "last_ok": c.last_ok, "error": c.error} for c in r.copies],
@@ -290,6 +321,8 @@ def cmd_status(args) -> int:
     for r in records:
         copies = ", ".join(f"{c.label}:{c.status}" for c in r.copies)
         print(f"{r.key:<20} {human_size(r.size):>10} {r.ok_count}/{r.quorum} {copies}")
+        for host, date in r.waiting_thirds.items():
+            print(f"  {host} #3 due {date}")
     print(f"\n{len(records)} files; manifest: {ledger.manifest_path}")
     return 0
 

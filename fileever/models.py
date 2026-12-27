@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .config import DEFAULT_POLICY
-from .util import iso
+from .util import add_days, is_due, iso
 
 # Copy status values.
 OK = "ok"
@@ -99,6 +99,7 @@ class FileRecord:
     updated_at: str = field(default_factory=lambda: iso())
     notes: str = ""
     policy: dict[str, str] = field(default_factory=lambda: DEFAULT_POLICY.copy())
+    third_due: dict[str, str] = field(default_factory=dict)
 
     def configure(self, policy: dict[str, str]) -> None:
         if not policy:
@@ -112,18 +113,37 @@ class FileRecord:
             if policy[c.host] == "write_only":
                 c.next_refresh = None
         self.policy = dict(policy)
+        self.schedule_thirds()
 
-    def slots(self, hosts):
+    def schedule_thirds(self):
+        """Anchor once, when two distinct copies first pass verification."""
+        for host, mode in self.policy.items():
+            if mode != "read_write" or host in self.third_due or self.copy_for(host, 3):
+                continue
+            pair = [self.copy_for(host, n) for n in (1, 2)]
+            if len({c.id for c in pair if c and c.status == OK and c.id}) == 2:
+                # Pre-upgrade ledgers have last_ok, but no upload timestamp.
+                anchor = max(c.last_ok or self.updated_at for c in pair)
+                self.third_due[host] = add_days(anchor, 3)
+
+    @property
+    def waiting_thirds(self):
+        return {h: date for h, date in self.third_due.items()
+                if self.policy.get(h) == "read_write" and not self.copy_for(h, 3) and not is_due(date)}
+
+    def slots(self, hosts, now=None):
         for host in dict.fromkeys(hosts):
             if host not in self.policy:
                 continue
             yield host, 1
             if self.policy.get(host) == "read_write":
                 yield host, 2
+                if self.copy_for(host, 3) or (host in self.third_due and is_due(self.third_due[host], now)):
+                    yield host, 3
 
     def active(self, c: Copy) -> bool:
         mode = self.policy.get(c.host)
-        return mode is not None and (c.slot == 1 or (c.slot == 2 and mode == "read_write"))
+        return mode is not None and (c.slot == 1 or (c.slot in (2, 3) and mode == "read_write"))
 
     def readable(self, c: Copy) -> bool:
         return self.active(c) and self.policy[c.host] == "read_write"
@@ -136,7 +156,7 @@ class FileRecord:
     @property
     def quorum(self) -> int:
         """Derived readable target retained for ledger and CLI consumers."""
-        return 2 * list(self.policy.values()).count("read_write")
+        return sum(self.policy[h] == "read_write" for h, _ in self.slots(self.policy))
 
     @property
     def ok_count(self) -> int:
@@ -144,13 +164,36 @@ class FileRecord:
 
     @property
     def needs_repair(self) -> bool:
-        if self.ok_count < self.quorum:
-            return True
-        for host, slot in self.slots(self.policy):
+        return self.needs_repair_at()
+
+    def needs_repair_at(self, now=None) -> bool:
+        seen = set()
+        for host, slot in self.slots(self.policy, now):
             c = self.copy_for(host, slot)
             if not c or not c.id or c.status != (OK if self.readable(c) else PRESENT):
                 return True
+            if (host, c.id) in seen:
+                return True
+            seen.add((host, c.id))
         return False
+
+    @property
+    def lost_triples(self):
+        lost = []
+        for host, mode in self.policy.items():
+            if mode != "read_write":
+                continue
+            copies = [self.copy_for(host, slot) for slot in (1, 2, 3)]
+            if len({c.id for c in copies if c and c.id and not c.pending_id
+                    and c.status in (MISSING, LOST)}) == 3:
+                lost.append(host)
+        return lost
+
+    @property
+    def needs_manual_recovery(self):
+        # Also protect the initial 72-hour window if both early links vanish.
+        readable = [c for c in self.copies if self.readable(c) and c.id and c.status != SUPERSEDED]
+        return bool(readable) and all(c.status in (MISSING, LOST) and not c.pending_id for c in readable)
 
     def copy_for(self, host: str, slot: int = 1) -> Copy | None:
         return next((c for c in self.copies if c.host == host and c.slot == slot), None)
@@ -162,6 +205,8 @@ class FileRecord:
         else:
             self.copies[self.copies.index(existing)] = copy
         self.updated_at = iso()
+        if copy.status == OK:
+            self.schedule_thirds()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -172,6 +217,7 @@ class FileRecord:
             "sample_hash": self.sample_hash,
             "quorum": self.quorum,
             "replica_policy": self.policy,
+            "third_due": dict(self.third_due),
             "created_at": self.created_at,
             "updated_at": self.updated_at,
             "notes": self.notes,
@@ -187,6 +233,7 @@ class FileRecord:
             sha256=data.get("sha256"),
             sample_hash=data.get("sample_hash"),
             policy=data.get("replica_policy", {}),
+            third_due=dict(data.get("third_due") or {}),
             created_at=str(data.get("created_at") or iso()),
             updated_at=str(data.get("updated_at") or iso()),
             notes=str(data.get("notes") or ""),
@@ -194,4 +241,6 @@ class FileRecord:
         record.copies = [Copy.from_dict(c) for c in data.get("copies", [])]
         if not record.policy:
             record.configure(DEFAULT_POLICY)
+        else:
+            record.schedule_thirds()
         return record

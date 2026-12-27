@@ -128,6 +128,7 @@ class Ledger:
         if existing is not None and existing.key == key:
             record.copies = existing.copies
             record.policy = existing.policy
+            record.third_due = dict(existing.third_due)
             if not notes:
                 record.notes = existing.notes
         self.save(record)
@@ -141,6 +142,7 @@ class Ledger:
                 "name": record.name,
                 "size": record.size,
                 "quorum": record.quorum,
+                "third_due": record.third_due,
                 "ok_count": record.ok_count,
                 "complete": not record.needs_repair,
                 "replica_policy": record.policy,

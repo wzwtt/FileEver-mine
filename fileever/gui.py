@@ -289,6 +289,10 @@ class App:
                 tree.delete(item)
             for r in args[0]:
                 text = "已补齐" if not r.needs_repair else ("待补齐" if r.ok_count else "无可读副本")
+                if r.waiting_thirds and not r.needs_repair:
+                    text = "等待第三份"
+                if r.needs_manual_recovery:
+                    text = "需人工转存"
                 item = tree.insert("", "end", values=(r.name, human_size(r.size), text,
                                    f"{r.ok_count}/{r.quorum}"), tags=("ok" if not r.needs_repair else "",))
                 self.records["cloud", item] = r
@@ -317,6 +321,10 @@ class App:
         win.configure(bg=WHITE, padx=20, pady=20)
         label(win, record.name, 13, weight="bold", wraplength=520).pack(anchor="w")
         label(win, f"{human_size(record.size)}   ·   {record.key}", color=MUTED).pack(anchor="w", pady=8)
+        for host, date in record.waiting_thirds.items():
+            label(win, f"{host} 第三份计划时间  {date}", color=TEAL).pack(anchor="w")
+        if record.needs_manual_recovery:
+            label(win, "可读副本已丢失，请从仍存在的平台手动下载后重新上传。", color="#b4382b").pack(anchor="w")
         for copy in record.copies:
             row = tk.Frame(win, bg=WHITE)
             row.pack(fill="x", pady=5)

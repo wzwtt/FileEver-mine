@@ -16,12 +16,17 @@ FileEver keeps **peer copies** of every file on three free file hosts:
 | ZeroFS | `zerofs.link/f/<id>/` | public API (presigned PUT) | listing only |
 | VikingFile | `vikingfile.com/f/<id>` | public API (presigned PUT) | metadata only |
 
-Each `read_write` host has two numbered slots with distinct IDs. Both are
-checked independently. Repairs prefer a verified sibling, then another
-readable host. Each `write_only` host has one listing and is never a source.
-A healthy record meets both requirements. Older single-link records use
-slot 1, and sync fills slot 2 when a verified source is available.
-A provider outage can affect both links simultaneously.
+Each `read_write` host starts with two distinct verified IDs. FileEver
+records a per-host UTC deadline in `third_due` when that pair becomes
+healthy. The first sync at or after 72 hours adds slot 3. The default
+schedule runs every six hours. Until then 2/2 is healthy. Once due, 3/3
+is required. Older pairs use the later of the two recorded successful
+checks, falling back to the record update time. Rechecks never move the
+deadline. A lost third ID is immediately eligible for replacement.
+
+Checks run independently for each slot. Repairs prefer a verified sibling,
+then another readable host. A `write_only` host keeps one listing and never
+supplies file bytes. Multiple links on a provider share its outage risk.
 
 A real browser (Patchright driving Chrome/Edge) is used **only to mint signed
 direct links** — it clears Cloudflare/Turnstile, then hands the URL to a plain
@@ -123,6 +128,7 @@ What happens, step by step:
 1. The file is hashed (content-addressed key) and a ledger record is created.
 2. It uploads one seed to the first readable host and verifies it.
 3. After the ledger is pushed, Actions adds the second readable link and populates the other platforms.
+4. The next sync after the 72-hour deadline adds the third readable link.
 
 Example output (abbreviated):
 
@@ -172,8 +178,15 @@ byte zero. Public records and change artifacts omit upload sessions.
 
 `python -m fileever status --health` returns 1 if any required link is unconfirmed.
 The sync workflow checks health after committing changes, including on idle
-runs. The summary omits filenames and direct links. A degraded result can
+runs. The summary omits filenames and signed download URLs. A degraded result can
 persist while a copy waits for its next check. HTTP 404 immediately marks the link missing. Scheduled sync rechecks an initial HTTP 410. Network or browser failures reset the confirmation count.
+If all readable sources are confirmed missing, sync rechecks the remaining
+listings. Actions persists the result before failing with an error and
+clickable public page links in the job summary. Unknown listings are
+excluded. If a manual download succeeds, check its SHA-256 and re-add it.
+A new local seed after total loss starts a fresh 72-hour cycle. This alert
+also applies before the third link exists if both initial copies disappear.
+
 A stale batch cannot overwrite a newer record. Rerun sync after a merge conflict.
 
 ---
@@ -222,7 +235,7 @@ python -m fileever --data-dir ../fileever-data status --json
 # manually check copies that are due (default schedule: daily)
 python -m fileever --data-dir ../fileever-data check --due --limit 20
 
-# keep-alive ping (counts as download activity on ZeroFS/VikingFile)
+# readable checks and listing-only checks on write-only hosts
 python -m fileever --data-dir ../fileever-data keepalive --due --limit 20
 
 # debug a single direct link without downloading any bytes
