@@ -1,30 +1,61 @@
 {
   "version": 1,
-  "updated_at": "2026-12-27T04:55:56Z",
-  "file_count": 1,
+  "updated_at": "2026-12-27T10:48:20Z",
+  "file_count": 2,
   "files": [
     {
       "key": "f_71230fb8b70fb5b6",
       "name": "anon:e22ffef5614985d8",
       "size": 238591028,
-      "quorum": 3,
+      "quorum": 2,
       "ok_count": 0,
+      "complete": false,
+      "replica_policy": {
+        "buzzheavier": "read_write",
+        "zerofs": "write_only",
+        "vikingfile": "write_only"
+      },
       "updated_at": "2026-12-27T04:55:56Z",
       "copies": [
         {
           "host": "buzzheavier",
+          "slot": 1,
           "status": "unknown",
-          "next_check": "2026-12-27T10:55:37Z"
+          "next_check": null
         },
         {
           "host": "zerofs",
+          "slot": 1,
           "status": "missing",
-          "next_check": "2026-12-22T00:11:46Z"
+          "next_check": null
         },
         {
           "host": "vikingfile",
+          "slot": 1,
           "status": "unknown",
-          "next_check": "2026-12-27T10:55:37Z"
+          "next_check": null
+        }
+      ]
+    },
+    {
+      "key": "f_ea7067988b8384b8",
+      "name": "FileEver-smoke-4fb7507.txt",
+      "size": 16640,
+      "quorum": 2,
+      "ok_count": 1,
+      "complete": false,
+      "replica_policy": {
+        "buzzheavier": "read_write",
+        "zerofs": "write_only",
+        "vikingfile": "write_only"
+      },
+      "updated_at": "2026-12-27T10:48:20Z",
+      "copies": [
+        {
+          "host": "buzzheavier",
+          "slot": 1,
+          "status": "ok",
+          "next_check": "2026-12-28T10:48:20Z"
         }
       ]
     }
