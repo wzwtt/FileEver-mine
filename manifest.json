@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-27T14:27:13Z",
+  "updated_at": "2026-12-28T03:23:26Z",
   "file_count": 3,
   "files": [
     {
@@ -8,20 +8,41 @@
       "name": "20261121景山公园.tar.gpg",
       "size": 17322785886,
       "quorum": 2,
-      "ok_count": 1,
+      "third_due": {
+        "buzzheavier": "2026-12-31T00:16:10Z"
+      },
+      "ok_count": 2,
       "complete": false,
       "replica_policy": {
         "buzzheavier": "read_write",
         "zerofs": "write_only",
         "vikingfile": "write_only"
       },
-      "updated_at": "2026-12-27T14:27:13Z",
+      "updated_at": "2026-12-28T03:23:26Z",
       "copies": [
         {
           "host": "buzzheavier",
           "slot": 1,
           "status": "ok",
-          "next_check": "2026-12-28T14:22:22Z"
+          "next_check": "2026-12-28T21:58:03Z"
+        },
+        {
+          "host": "buzzheavier",
+          "slot": 2,
+          "status": "ok",
+          "next_check": "2026-12-29T02:13:17Z"
+        },
+        {
+          "host": "zerofs",
+          "slot": 1,
+          "status": "repair_failed",
+          "next_check": "2026-12-29T02:13:16Z"
+        },
+        {
+          "host": "vikingfile",
+          "slot": 1,
+          "status": "repair_failed",
+          "next_check": null
         }
       ]
     },
@@ -30,6 +51,7 @@
       "name": "anon:e22ffef5614985d8",
       "size": 238591028,
       "quorum": 2,
+      "third_due": {},
       "ok_count": 0,
       "complete": false,
       "replica_policy": {
@@ -64,6 +86,9 @@
       "name": "FileEver-smoke-4fb7507.txt",
       "size": 16640,
       "quorum": 2,
+      "third_due": {
+        "buzzheavier": "2026-12-30T12:58:33Z"
+      },
       "ok_count": 2,
       "complete": true,
       "replica_policy": {
