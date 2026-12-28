@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-28T05:57:27Z",
+  "updated_at": "2026-12-28T15:52:02Z",
   "file_count": 3,
   "files": [
     {
@@ -96,31 +96,31 @@
         "zerofs": "write_only",
         "vikingfile": "write_only"
       },
-      "updated_at": "2026-12-27T12:58:56Z",
+      "updated_at": "2026-12-28T15:52:02Z",
       "copies": [
         {
           "host": "buzzheavier",
           "slot": 1,
           "status": "ok",
-          "next_check": "2026-12-28T12:58:13Z"
+          "next_check": "2026-12-29T15:51:23Z"
         },
         {
           "host": "buzzheavier",
           "slot": 2,
           "status": "ok",
-          "next_check": "2026-12-28T12:58:33Z"
+          "next_check": "2026-12-29T15:51:30Z"
         },
         {
           "host": "zerofs",
           "slot": 1,
           "status": "present",
-          "next_check": "2026-12-28T12:58:33Z"
+          "next_check": "2026-12-29T15:51:33Z"
         },
         {
           "host": "vikingfile",
           "slot": 1,
           "status": "present",
-          "next_check": "2026-12-28T12:58:34Z"
+          "next_check": "2026-12-29T15:51:30Z"
         }
       ]
     }
