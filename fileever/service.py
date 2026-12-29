@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import os
+import re
+import sys
 import threading
 import time
 from dataclasses import replace
@@ -7,6 +10,8 @@ from datetime import timedelta
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Callable, Iterable
+
+import httpx
 
 from . import progress
 from .browser import BrowserMinter, DirectLink
@@ -53,6 +58,9 @@ class FileEverService:
         self._owns_browser = browser is None
         self._link_cache: dict[tuple[str, str], tuple[float, DirectLink]] = {}
         self._cursor_lock = threading.Lock()
+        budget = int(os.getenv("FILEEVER_BATCH_SECONDS") or 0)
+        self.deadline = time.monotonic() + budget if budget else None
+        self._parts = (0, 0)
 
     def close(self) -> None:
         if self.browser and self._owns_browser:
@@ -186,8 +194,19 @@ class FileEverService:
         """
         prog = progress.UploadProgress(f"[{copy.host}] {record.name}")
         prog.set_totals(0, size)
+        self._parts = (0, 0)
+        last_report = 0.0
 
         def _pcb(phase: str, done: int, total: int) -> None:
+            nonlocal last_report
+            with self._cursor_lock:
+                self._parts = (max(done, self._parts[0]), total)
+                now = time.monotonic()
+                if self.deadline and (now - last_report >= 120 or done == total or phase == "start"):
+                    print(f"[{copy.label}] transfer {done}/{total} parts", file=sys.stderr, flush=True)
+                    last_report = now
+                if self.deadline and now >= self.deadline and done < total:
+                    raise TimeoutError("batch time budget reached")
             prog.update(phase, done, total)
             if self.on_progress:
                 self.on_progress("upload", done, total)
@@ -432,6 +451,8 @@ class FileEverService:
         if not targets or not record.needs_repair:
             return record
         for host, slot in targets:
+            if self.deadline and time.monotonic() >= self.deadline:
+                break
             if not record.needs_repair:
                 break
             # Prefer the surviving sibling, then fall back to another readable host.
@@ -445,16 +466,40 @@ class FileEverService:
                     break
             else:
                 return record
-            source = HttpSource(self.client, source_link.url, record.size, source_link.headers)
             copy = record.copy_for(host, slot) or Copy(host=host, slot=slot, id="")
             copy.id = copy.url = ""
             copy.missing_hits = 0
             copy.status = REPAIR_FAILED
             record.upsert_copy(copy)
+            self._parts = (0, 0)
             try:
-                result = self._do_upload(record, copy, get_adapter(host, self.config), source, record.size)
+                for attempt in range(2):
+                    source = HttpSource(self.client, source_link.url, record.size, source_link.headers,
+                                        workers=self.config.upload_workers)
+                    try:
+                        result = self._do_upload(record, copy, get_adapter(host, self.config), source, record.size)
+                        break
+                    except (Challenge, Transient, NotFound, UploadError, httpx.TransportError):
+                        done, total = self._parts
+                        if (attempt or not copy.part_cursor or done >= total or
+                                (self.deadline and time.monotonic() >= self.deadline)):
+                            raise
+                        # Refresh the signed source URL on the browser's owner thread.
+                        self._link_cache.pop((candidate.host, candidate.id), None)
+                        self.check_copy(record, candidate)
+                        if candidate.status != OK:
+                            raise
+                        source_link = self._mint(candidate.host, candidate.id)
             except Exception as exc:
-                self._set_copy(record, host, slot=slot, status=REPAIR_FAILED, error=f"upload failed ({type(exc).__name__})")
+                done, total = self._parts
+                stage = "init" if not total else "complete" if done == total else "transfer"
+                # Never persist exception bodies, presigned URLs or upload credentials.
+                code = re.search(r"\bHTTP ([1-5]\d\d)\b", str(exc).split(":", 1)[0])
+                error = f"upload failed ({type(exc).__name__}) stage={stage} parts={done}/{total}"
+                if code:
+                    error += f" HTTP={code[1]}"
+                self._set_copy(record, host, slot=slot, status=REPAIR_FAILED, error=error)
+                copy.next_check = iso(utcnow() + timedelta(hours=4))
                 self.ledger.save(record, self.changes_dir)
                 continue
             self._finish_upload(record, copy, result)
@@ -531,8 +576,8 @@ class FileEverService:
                     if (copy.label not in inspected and not record.readable(copy)
                             and checkable(record, copy)):
                         self.check_copy(record, copy)
-            if not record.ok_count:
-                critical_retry = iso(utcnow() + timedelta(hours=6))
+            if record.needs_repair:
+                critical_retry = iso(utcnow() + timedelta(hours=4))
                 for copy in record.copies:
                     if (copy.host in targets and copy.id and copy.status == UNKNOWN and not copy.missing_hits
                             and copy.next_check and copy.next_check > critical_retry):

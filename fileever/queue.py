@@ -37,11 +37,14 @@ def files_needing_repair(records: Iterable[FileRecord]) -> list[FileRecord]:
     return [r for r in records if r.needs_repair]
 
 
-def plan_batches(keys: Iterable[str], batch_size: int = 20) -> list[list[str]]:
-    keys = list(keys)
+def plan_batches(keys: Iterable[str], batch_size: int = 20, *, isolated=()) -> list[list[str]]:
+    isolated = set(isolated)
+    singles, shared = [], []
+    for key in keys:
+        (singles if key in isolated else shared).append(key)
     if batch_size <= 0:
         batch_size = 20
-    return [keys[i:i + batch_size] for i in range(0, len(keys), batch_size)]
+    return [[key] for key in singles] + [shared[i:i + batch_size] for i in range(0, len(shared), batch_size)]
 
 
 def can_upload(copy: Copy | None, now: datetime | None = None) -> bool:

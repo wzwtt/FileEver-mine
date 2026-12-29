@@ -103,7 +103,8 @@ class BuzzheavierAdapter(HostAdapter):
                         time.sleep(1.5 * attempt)
                 raise UploadError(f"Buzzheavier part {index + 1} failed: {last_error}")
 
-            parallel_map(upload_part, enumerate(ranges), workers=self.config.upload_workers)
+            parallel_map(upload_part, enumerate(ranges), workers=self.config.transfer_workers(part_size),
+                         item_bytes=part_size)
 
             complete = client.post(f"{API}/{upload_id}", headers=self._headers(), timeout=self.timeout)
             if complete.status_code in (404, 410):

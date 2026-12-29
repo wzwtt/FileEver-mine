@@ -125,6 +125,8 @@ jobs:
 
       - name: Run batch
         env:
+          FILEEVER_BATCH_SECONDS: '18900'
+          FILEEVER_TRANSFER_WORKERS: '6'
           VERIFY_ONLY: ${{ inputs.verify_only && 'true' || 'false' }}
           HOST: ${{ github.event.inputs.host || '' }}
         shell: bash

@@ -12,7 +12,7 @@ from .browser import BrowserMinter
 from .config import load_config
 from .ledger import Ledger
 from .models import OK, PRESENT, UNKNOWN
-from .queue import checkable, due_copies, due_keys, files_needing_repair, plan_batches
+from .queue import can_upload, checkable, due_copies, due_keys, files_needing_repair, plan_batches
 from .service import FileEverService
 from .util import human_size, iso
 
@@ -227,6 +227,13 @@ def cmd_sync(args) -> int:
     elif args.batch_file:
         payload = json.loads(Path(args.batch_file).read_text(encoding="utf-8"))
         keys = payload.get("keys") if isinstance(payload, dict) else payload
+        if isinstance(payload, dict) and payload.get("target"):
+            target = payload["target"]
+            if target not in config.enabled_hosts() or args.host or args.verify_only or len(keys) != 1:
+                raise ValueError("Invalid isolated transfer batch")
+            args.host = target
+            if args.changes_dir:
+                args.changes_dir = str(Path(args.changes_dir) / target)
     else:
         keys = selected_keys(ledger, config, args)
     if args.limit:
@@ -256,6 +263,8 @@ def health_row(record):
             "manual_links": manual_links(record),
             "write_only_present": [c.label for c in record.copies if c.status == "present"],
             "copies": {c.label: c.status for c in record.copies},
+            "failures": {c.label: c.error for c in record.copies if c.error and c.error.startswith("upload failed (")
+                         and re.fullmatch(r"upload failed \([A-Za-z]+\)(?: stage=[a-z]+ parts=\d+/\d+(?: HTTP=\d{3})?)?", c.error)},
             "present_but_blocked": [c.host for c in record.copies if c.error and c.error.startswith("VikingFile confirms")],
             "refresh_pending": [c.label for c in record.copies if c.pending_id or (c.status == OK and c.error)]}
 
@@ -333,12 +342,33 @@ def cmd_plan(args) -> int:
     keys = selected_keys(ledger, config, args)
     if args.limit:
         keys = keys[: args.limit]
-    batches = plan_batches(keys, args.batch_size or config.batch_size)
+    isolated = {}
+    if not args.verify_only:
+        for key in keys:
+            record = ledger.load(key)
+            if not record or record.size < 1024**3 or not record.ok_count:
+                continue
+            hosts = [h for h in config.enabled_hosts() if not args.host or args.host == h]
+            if any(can_upload(record.copy_for(h, n)) for h, n in record.slots(hosts)):
+                isolated[key] = [h for h in hosts if due_keys([record], host=h, enabled=hosts)]
+    batches = []
+    for batch in plan_batches(keys, args.batch_size or config.batch_size, isolated=isolated):
+        targets = isolated.get(batch[0], [])
+        if len(targets) > 1:
+            batches.extend((batch, target) for target in targets)
+        else:
+            batches.append((batch, None))
+    # Leave excess work due for the next run. Never truncate a file mid-group.
+    if len(batches) > 256:
+        cutoff = 256
+        while cutoff and batches[cutoff - 1][0] == batches[256][0]:
+            cutoff -= 1
+        batches = batches[:cutoff]
     out_dir = Path(args.batches_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    for index, batch in enumerate(batches, 1):
+    for index, (batch, target) in enumerate(batches, 1):
         (out_dir / f"batch-{index}.json").write_text(
-            json.dumps({"index": index, "keys": batch}, indent=2, ensure_ascii=False),
+            json.dumps({"index": index, "keys": batch, "target": target}, indent=2, ensure_ascii=False),
             encoding="utf-8",
         )
     payload = {"keys": len(keys), "batches": len(batches), "indices": list(range(1, len(batches) + 1))}

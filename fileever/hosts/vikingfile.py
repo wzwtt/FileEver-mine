@@ -40,7 +40,7 @@ class VikingFileAdapter(HostAdapter):
 
             # VikingFile may hand out 1 GB parts. Upload one at a time in that case
             # so memory stays bounded on a 7 GB runner.
-            workers = 1 if part_size > 256 * 1024 * 1024 else self.config.upload_workers
+            workers = self.config.transfer_workers(part_size)
 
             def upload_part(indexed: tuple[int, str]) -> dict:
                 index, url = indexed
@@ -81,7 +81,7 @@ class VikingFileAdapter(HostAdapter):
                         time.sleep(1.5 * attempt)
                 raise UploadError(f"VikingFile part {index + 1} failed: {last_error}")
 
-            parallel_map(upload_part, enumerate(urls), workers=workers)
+            parallel_map(upload_part, enumerate(urls), workers=workers, item_bytes=part_size)
 
             missing = [i for i in range(len(urls)) if not etags.get(str(i))]
             if missing:

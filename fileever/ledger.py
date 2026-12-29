@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import os
 import shutil
+from datetime import timedelta
 from hashlib import sha256
 from pathlib import Path
 from typing import Iterable
 
-from .models import FileRecord, OK
-from .util import atomic_write_json, iso, read_json, safe_name, sha256_file, local_sample, sample_hash
+from .models import FileRecord, OK, REPAIR_FAILED, UNKNOWN
+from .util import atomic_write_json, iso, parse_iso, read_json, safe_name, sha256_file, local_sample, sample_hash
 
 
 class Ledger:
@@ -51,6 +52,13 @@ class Ledger:
         record = FileRecord.from_dict(data)
         record.configure(self.policy)
         for copy in record.copies:
+            # Older jobs deferred transient failures for a full day. Respect
+            # earlier retries, including the immediate second check for a 410.
+            if (copy.last_checked and copy.next_check and not copy.missing_hits and
+                    (copy.status == UNKNOWN or (copy.status == REPAIR_FAILED and not copy.id))):
+                retry = parse_iso(copy.last_checked) + timedelta(hours=4)
+                if parse_iso(copy.next_check) > retry:
+                    copy.next_check = iso(retry)
             copy.part_cursor = read_json(self.cursor_path(record, copy))
         return record
 
@@ -175,11 +183,12 @@ class Ledger:
 
     def merge_changes(self, changes_dir: str | Path) -> int:
         """Copy per-file records from a changes directory into the ledger."""
-        pending = []
+        pending = {}
+        owners = {}
         source = Path(changes_dir)
         if not source.exists():
             return 0
-        for path in source.glob("*.json"):
+        for path in source.rglob("*.json"):
             data = read_json(path)
             if not data or data.get("key") != path.stem:
                 raise ValueError("invalid batch record or mismatched file key")
@@ -187,8 +196,31 @@ class Ledger:
             current = sha256_file(target) if target.exists() else None
             if "_base_sha256" not in data or data["_base_sha256"] != current:
                 raise ValueError(f"Stale batch for {path.stem}. Rerun sync against the latest ledger.")
-            pending.append(FileRecord.from_dict(data))
-        for record in pending:
+            incoming = FileRecord.from_dict(data)
+            key = incoming.key
+            # Independent runners verify their source, but only own the slots
+            # of their assigned target. Never overwrite a sibling runner's IDs.
+            if path.parent == source:
+                if key in pending:
+                    raise ValueError("Conflicting batch records")
+                pending[key] = incoming
+                continue
+            host = path.parent.name
+            if (path.parent.parent != source or host not in self.policy
+                    or (key in pending and key not in owners) or host in owners.get(key, set())):
+                raise ValueError("Invalid or duplicate transfer target")
+            owners.setdefault(key, set()).add(host)
+            if key not in pending:
+                pending[key] = self.load(key)
+            record = pending[key]
+            if not record or (record.size, record.sample_hash) != (incoming.size, incoming.sample_hash):
+                raise ValueError("Transfer identity mismatch")
+            if host in incoming.third_due:
+                record.third_due[host] = incoming.third_due[host]
+            for copy in incoming.copies:
+                if copy.host == host:
+                    record.upsert_copy(copy)
+        for record in pending.values():
             self.save(record)
         return len(pending)
 

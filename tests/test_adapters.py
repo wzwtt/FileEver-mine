@@ -508,7 +508,7 @@ class ZeroFSTests(BaseAdapterTest):
                 return httpx.Response(200, json={
                     "upload_type": "multi",
                     "completion_token": "ct2",
-                    "part_urls": ["https://s3.test/m1"],
+                    "part_urls": ["https://s3.test/m1", "https://s3.test/m2"],
                 })
             if request.method == "PUT":
                 return httpx.Response(403)

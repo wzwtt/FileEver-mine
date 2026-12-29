@@ -248,7 +248,10 @@ Secrets (all optional for anonymous uploads):
 - **Turnstile is per file page on ZeroFS/VikingFile.** A browser session can be
   reused, but each file's download token is generated on its own page. Browser
   minting, not bandwidth, is the bottleneck for many small files.
-- Large uploads must finish within one hosted job. Fresh runners cannot resume partial uploads.
+- For files of at least 1 GiB with pending uploads, Actions isolates each
+  due host in its own job. Jobs merge only their assigned host's slots.
+  A single transfer must still fit within one hosted job. A fresh runner
+  cannot reuse an expired or private upload session.
 - **Host pages change.** The selectors in `browser.py` are the fragile part. If a
   host changes its download button, update that adapter.
 - **Public repository metadata.** The ledger stores file names and host ids. If

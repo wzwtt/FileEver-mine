@@ -8,6 +8,7 @@ from typing import Callable, Protocol
 import httpx
 
 from ..http import read_range_retry
+from ..util import chunk_ranges, parallel_map
 
 
 class Source(Protocol):
@@ -29,21 +30,32 @@ class LocalSource:
 
 
 class HttpSource:
+    window = 64 * 1024**2
     def __init__(
         self,
         client: httpx.Client,
         url: str,
         size: int,
         headers: dict[str, str] | None = None,
+        workers: int = 1,
     ):
         self.client = client
         self.url = url
         self.size = size
         self.headers = headers or {}
+        self.workers = workers
 
     def read(self, start: int, length: int) -> bytes:
         if length <= 0:
             return b""
+        if length > 4 * self.window and self.workers > 1:
+            # A 1 GiB VikingFile PUT must remain one part, but individual
+            # source ranges can be retried independently and read in parallel.
+            def fetch(span):
+                offset, count = span
+                return read_range_retry(self.client, self.url, start + offset,
+                                        start + offset + count - 1, self.headers)
+            return b"".join(parallel_map(fetch, chunk_ranges(length, self.window), min(6, self.workers)))
         return read_range_retry(self.client, self.url, start, start + length - 1, self.headers)
 
 

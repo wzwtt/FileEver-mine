@@ -26,6 +26,9 @@ class ZeroFSAdapter(HostAdapter):
         progress_cb=None,
     ) -> UploadResult:
         default_part_size = self.config.part_size
+        # Match the site's automatic choice above 5 GiB on default settings.
+        if size > 5 * 1024**3 and default_part_size == 64 * 1024**2:
+            default_part_size *= 2
         with make_client(self.timeout, self.proxy) as client:
             state = self._resume_state(cursor, size)
             if state is None:
@@ -131,6 +134,9 @@ class ZeroFSAdapter(HostAdapter):
             part_urls = data.get("part_urls") or []
             if not part_urls:
                 raise UploadError("ZeroFS multipart response missing part_urls")
+            part_size = int(data.get("chunk_size", part_size))
+            if part_size <= 0 or part_size > 1024**3 or len(part_urls) != math.ceil(size / part_size):
+                raise UploadError("ZeroFS init invalid multipart geometry")
             state = {
                 "v": 1,
                 "mode": "multi",
@@ -197,7 +203,7 @@ class ZeroFSAdapter(HostAdapter):
                         raise SessionExpired(
                             f"ZeroFS part rejected (HTTP {part.status_code}); presigned URLs may have expired"
                         )
-                    if part.status_code >= 500:
+                    if part.status_code in (408, 429) or part.status_code >= 500:
                         raise Transient(f"ZeroFS part HTTP {part.status_code}")
                     if part.status_code >= 400:
                         raise UploadError(f"ZeroFS part HTTP {part.status_code}: {part.text[:200]}")
@@ -217,7 +223,8 @@ class ZeroFSAdapter(HostAdapter):
                     time.sleep(1.5 * attempt)
             raise UploadError(f"ZeroFS part {part_number} failed: {last_error}")
 
-        parallel_map(upload_part, enumerate(part_urls), workers=self.config.upload_workers)
+        parallel_map(upload_part, enumerate(part_urls), workers=self.config.transfer_workers(part_size),
+                     item_bytes=part_size)
 
         missing = [i for i in range(len(part_urls)) if not etags.get(str(i))]
         if missing:

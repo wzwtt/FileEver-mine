@@ -64,7 +64,11 @@ class Config:
 
     @property
     def upload_workers(self) -> int:
-        return max(1, int(self.raw.get("upload_workers") or 2))
+        return max(1, int(os.getenv("FILEEVER_TRANSFER_WORKERS") or self.raw.get("upload_workers") or 2))
+
+    def transfer_workers(self, part_size):
+        # Keep in-flight payloads bounded even with server-selected part sizes.
+        return min(self.upload_workers, max(1, (512 * 1024**2) // part_size))
 
     @property
     def check_interval_days(self) -> int:

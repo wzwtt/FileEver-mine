@@ -291,12 +291,20 @@ sessions are ignored. SHA-256 integrity checks remain enabled.
   via HTTP Range from the source and streamed into the target's upload API.
   No whole-file download, ever.
 - **Local upload** sends the file once to one readable provider.
-- **Actions time**: replication happens on CI runners (faster pipes, 14 GB
-  disk is enough because nothing is buffered whole). Each matrix job has a
-  6-hour limit; a new runner must restart incomplete transfers.
+- **Actions time**: when a file of 1 GiB or more has a verified source and
+  pending uploads, separate jobs handle its due hosts concurrently. Each job
+  owns only the assigned host's slots. Completed uploads survive a sibling
+  job failure. The batch stops starting new parts after 315 minutes, with a
+  hard timeout at 325 minutes. Fresh runners restart unfinished transfers.
+  At 64 GiB, allow more than 3.47 MiB/s of end-to-end throughput per copy.
 - **Memory**: big VikingFile parts (1 GB) automatically switch to a single
   worker to stay within runner memory.
-- **Tuning**: `part_size_mb`, `upload_workers`, `timeout` in `config.yml`.
+- **Tuning**: CI requests six workers, capped at 512 MiB of concurrent part
+  payloads or one larger part. Buffer copies and browser memory are extra.
+  Large source reads use independently retried ranges. A failed transfer can
+  renew its source URL and retry once from a live local checkpoint.
+  Check the batch log for part counters and the health report for the
+  failing stage. Temporary failures are eligible for retry after four hours.
 
 ---
 

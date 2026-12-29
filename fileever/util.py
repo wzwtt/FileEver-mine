@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import gc
 import hashlib
 import json
 import os
@@ -151,16 +152,45 @@ def parallel_map(
     fn: Callable[[T], R],
     items: Iterable[T],
     workers: int = 1,
+    *,
+    item_bytes: int = 0,
 ) -> list[R]:
     items = list(items)
+    # HTTP request/response cycles can retain large byte buffers long after
+    # a PUT completes. Python's default collection threshold counts objects,
+    # not bytes. Bound the uncollected volume between parts.
+    period = max(1, (512 * 1024**2) // item_bytes) if item_bytes else 0
+    def collect(completed):
+        if period and completed % period == 0:
+            gc.collect()
+
     if workers <= 1 or len(items) <= 1:
-        return [fn(item) for item in items]
+        result = []
+        for item in items:
+            result.append(fn(item))
+            collect(len(result))
+        return result
     results: list[R | None] = [None] * len(items)
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-        future_map = {pool.submit(fn, item): idx for idx, item in enumerate(items)}
-        for future in concurrent.futures.as_completed(future_map):
-            idx = future_map[future]
-            results[idx] = future.result()
+        # Bound work in flight. A failed part must not leave hundreds of
+        # unnecessary downloads queued while the executor shuts down.
+        remaining = iter(enumerate(items))
+        pending = {}
+        completed = 0
+        while True:
+            while len(pending) < workers:
+                job = next(remaining, None)
+                if job is None:
+                    break
+                idx, item = job
+                pending[pool.submit(fn, item)] = idx
+            if not pending:
+                break
+            done, _ = concurrent.futures.wait(pending, return_when=concurrent.futures.FIRST_COMPLETED)
+            for future in done:
+                results[pending.pop(future)] = future.result()
+                completed += 1
+                collect(completed)
     return [r for r in results if r is not None]  # type: ignore[list-item]
 
 

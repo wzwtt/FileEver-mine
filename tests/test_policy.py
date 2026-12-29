@@ -79,6 +79,35 @@ class PolicyTests(unittest.TestCase):
         self.ledger.save(self.record)
         return copy.id
 
+    def test_expired_source_reverified_and_checkpoint_reused(self):
+        from fileever.errors import Challenge
+        calls = []
+        def interrupted(source, name, size, **kw):
+            calls.append(kw["cursor"])
+            if len(calls) == 1:
+                kw["progress_cb"]("start", 0, 2)
+                kw["on_progress"]({"done": [0], "upload_id": "private"})
+                kw["progress_cb"]("part", 1, 2)
+                raise Challenge("HTTP 403")
+            return self.upload(source, name, size)
+        self.adapter.upload.side_effect = interrupted
+        r = self.sync(BH)
+        self.assertEqual(calls, [None, {"done": [0], "upload_id": "private"}])
+        self.assertEqual(r.ok_count, 2)
+        self.assertNotIn("private", str(r.to_dict()))
+
+    def test_transfer_diagnostics_do_not_publish_tokens(self):
+        from fileever.errors import UploadError
+        def reject(*args, **kw):
+            kw["progress_cb"]("start", 0, 2)
+            raise UploadError("ZeroFS part HTTP 400: secret-token")
+        self.adapter.upload.side_effect = reject
+        r = self.sync(Z)
+        error = health_row(r)["failures"][Z]
+        self.assertIn("stage=transfer parts=0/2 HTTP=400", error)
+        self.assertNotIn("secret-token", str(r.to_dict()))
+        self.assertEqual(due_keys([r], host=Z, now=parse_iso(r.updated_at) + timedelta(hours=5)), [r.key])
+
     def test_one_local_then_three_cloud_uploads(self):
         self.assertEqual([c.id for c in self.record.copies], ["1"])
         self.assertEqual(self.uploads, [(None, b"test")])
