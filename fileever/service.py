@@ -220,9 +220,9 @@ class FileEverService:
                 on_progress=lambda state: self._save_part_cursor(record, copy, state),
                 progress_cb=_pcb,
             )
-        except SessionExpired as exc:
+        except SessionExpired:
             self._save_part_cursor(record, copy, None)
-            raise UploadError(f"upload session expired, will restart from scratch: {exc}") from exc
+            raise
         finally:
             prog.close()
         self.ledger.save_cursor(record, copy, None)
@@ -498,6 +498,11 @@ class FileEverService:
                 error = f"upload failed ({type(exc).__name__}) stage={stage} parts={done}/{total}"
                 if code:
                     error += f" HTTP={code[1]}"
+                part = re.match(r"ZeroFS part (\d+) ", str(exc))
+                if part:
+                    error += f" part={part[1]}"
+                if self.deadline:
+                    print(f"::warning::{host} slot {slot}: {error}", file=sys.stderr, flush=True)
                 self._set_copy(record, host, slot=slot, status=REPAIR_FAILED, error=error)
                 copy.next_check = iso(utcnow() + timedelta(hours=4))
                 self.ledger.save(record, self.changes_dir)

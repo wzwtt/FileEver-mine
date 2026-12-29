@@ -6,6 +6,11 @@ on:
     - cron: '0 */6 * * *'
   workflow_dispatch:
     inputs:
+      zerofs_region:
+        description: 'ZeroFS upload region for this run (e1 EU, e2 CA, e3 US East, e4 US West)'
+        type: choice
+        options: [e1, e2, e3, e4]
+        default: 'e1'
       verify_only:
         description: 'Check existing copies now without uploads'
         type: boolean
@@ -97,6 +102,7 @@ jobs:
     env:
       BUZZHEAVIER_ACCOUNT_ID: ${{ secrets.BUZZHEAVIER_ACCOUNT_ID }}
       VIKINGFILE_USER: ${{ secrets.VIKINGFILE_USER }}
+      ZEROOFS_BUCKET_CODE: ${{ inputs.zerofs_region || 'e1' }}
       FILEEVER_PROXY: ${{ secrets.FILEEVER_PROXY }}
     steps:
       - uses: actions/checkout@v6

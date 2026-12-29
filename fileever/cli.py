@@ -266,7 +266,7 @@ def health_row(record):
             "blocked_uploads": [c.label for c in record.copies
                                 if c.error == "source unavailable; upload not started"],
             "failures": {c.label: c.error for c in record.copies if c.error and c.error.startswith("upload failed (")
-                         and re.fullmatch(r"upload failed \([A-Za-z]+\)(?: stage=[a-z]+ parts=\d+/\d+(?: HTTP=\d{3})?)?", c.error)},
+                         and re.fullmatch(r"upload failed \([A-Za-z]+\)(?: stage=[a-z]+ parts=\d+/\d+(?: HTTP=\d{3})?(?: part=\d+)?)?", c.error)},
             "present_but_blocked": [c.host for c in record.copies if c.error and c.error.startswith("VikingFile confirms")],
             "refresh_pending": [c.label for c in record.copies if c.pending_id or (c.status == OK and c.error)]}
 

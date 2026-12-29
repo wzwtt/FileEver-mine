@@ -134,6 +134,18 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(r.ok_count, 2)
         self.assertNotIn("private", str(r.to_dict()))
 
+    def test_rejected_upload_session_retains_part_and_http_code(self):
+        from fileever.errors import SessionExpired
+        def reject(*args, **kw):
+            kw["progress_cb"]("start", 72, 130)
+            raise SessionExpired("ZeroFS part 73 rejected (HTTP 403): private")
+        self.adapter.upload.side_effect = reject
+        result = self.sync(Z)
+        error = health_row(result)["failures"][Z]
+        self.assertIn("SessionExpired", error)
+        self.assertIn("parts=72/130 HTTP=403 part=73", error)
+        self.assertNotIn("private", error)
+
     def test_transfer_diagnostics_do_not_publish_tokens(self):
         from fileever.errors import UploadError
         def reject(*args, **kw):

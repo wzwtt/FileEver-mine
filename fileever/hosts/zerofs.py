@@ -201,15 +201,15 @@ class ZeroFSAdapter(HostAdapter):
                     )
                     if part.status_code in (401, 403, 404, 410):
                         raise SessionExpired(
-                            f"ZeroFS part rejected (HTTP {part.status_code}); presigned URLs may have expired"
+                            f"ZeroFS part {part_number} rejected (HTTP {part.status_code})"
                         )
                     if part.status_code in (408, 429) or part.status_code >= 500:
-                        raise Transient(f"ZeroFS part HTTP {part.status_code}")
+                        raise Transient(f"ZeroFS part {part_number} HTTP {part.status_code}")
                     if part.status_code >= 400:
-                        raise UploadError(f"ZeroFS part HTTP {part.status_code}: {part.text[:200]}")
+                        raise UploadError(f"ZeroFS part {part_number} HTTP {part.status_code}")
                     etag = (part.headers.get("etag") or "").strip('"')
                     if not etag:
-                        raise UploadError("ZeroFS part response missing ETag")
+                        raise UploadError(f"ZeroFS part {part_number} response missing ETag")
                     etags[str(index)] = etag
                     if on_progress:
                         on_progress(snapshot_state(state))
@@ -221,7 +221,9 @@ class ZeroFSAdapter(HostAdapter):
                     if attempt >= 3:
                         break
                     time.sleep(1.5 * attempt)
-            raise UploadError(f"ZeroFS part {part_number} failed: {last_error}")
+            if isinstance(last_error, Transient):
+                raise last_error
+            raise UploadError(f"ZeroFS part {part_number} failed: {type(last_error).__name__}") from last_error
 
         parallel_map(upload_part, enumerate(part_urls), workers=self.config.transfer_workers(part_size),
                      item_bytes=part_size)
