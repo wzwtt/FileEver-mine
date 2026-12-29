@@ -79,6 +79,44 @@ class PolicyTests(unittest.TestCase):
         self.ledger.save(self.record)
         return copy.id
 
+    def test_isolated_zerofs_runner_rechecks_unknown_buzzheavier_sibling(self):
+        from fileever.errors import Challenge
+        r = self.sync()
+        first, second = r.copy_for(BH), r.copy_for(BH, 2)
+        first.status = UNKNOWN
+        target = r.copy_for(Z)
+        target.id, target.status, target.next_check = "", REPAIR_FAILED, None
+        target.error = "upload failed (UploadError)"
+        self.ledger.save(r)
+        self.browser.mint.reset_mock()
+        def mint(host, fid):
+            if fid == second.id:
+                raise Challenge()
+            return self.mint(host, fid)
+        self.browser.mint.side_effect = mint
+        result = self.sync(Z)
+        self.assertEqual(result.copy_for(Z).status, PRESENT)
+        self.assertEqual(self.uploads[-1][0], "https://bytes.example/" + first.id)
+        self.assertEqual([call.args for call in self.browser.mint.call_args_list],
+                         [(BH, second.id), (BH, first.id)])
+        self.assertEqual(len(self.uploads), 5)
+
+    def test_blocked_source_replaces_stale_error_without_upload(self):
+        from fileever.errors import Challenge
+        r = self.sync()
+        r.copy_for(BH).status = UNKNOWN
+        target = r.copy_for(Z)
+        target.id, target.status, target.next_check = "", REPAIR_FAILED, None
+        target.error = "upload failed (UploadError)"
+        self.ledger.save(r)
+        self.browser.mint.reset_mock()
+        self.browser.mint.side_effect = Challenge()
+        result = self.sync(Z)
+        self.assertEqual(health_row(result)["blocked_uploads"], [Z])
+        self.assertEqual(health_row(result)["failures"], {})
+        self.assertEqual(self.browser.mint.call_count, 2)
+        self.assertEqual(len(self.uploads), 4)
+
     def test_expired_source_reverified_and_checkpoint_reused(self):
         from fileever.errors import Challenge
         calls = []

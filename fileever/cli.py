@@ -263,6 +263,8 @@ def health_row(record):
             "manual_links": manual_links(record),
             "write_only_present": [c.label for c in record.copies if c.status == "present"],
             "copies": {c.label: c.status for c in record.copies},
+            "blocked_uploads": [c.label for c in record.copies
+                                if c.error == "source unavailable; upload not started"],
             "failures": {c.label: c.error for c in record.copies if c.error and c.error.startswith("upload failed (")
                          and re.fullmatch(r"upload failed \([A-Za-z]+\)(?: stage=[a-z]+ parts=\d+/\d+(?: HTTP=\d{3})?)?", c.error)},
             "present_but_blocked": [c.host for c in record.copies if c.error and c.error.startswith("VikingFile confirms")],

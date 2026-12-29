@@ -537,7 +537,6 @@ class FileEverService:
             before = record.to_dict()
             manual_before = record.needs_manual_recovery
             inspected = set()
-            had_source = bool(record.ok_count)
             standby = {c.label for c in record.copies if record.readable(c) and c.status == UNKNOWN and not c.missing_hits}
             targets = [h for h in self.config.enabled_hosts() if not host or host == h]
             for copy in list(record.copies):
@@ -560,15 +559,25 @@ class FileEverService:
                         self.check_copy(record, copy)
             if targets and record.needs_repair and not verify_only:
                 self.repair_file(record, targets)
-                # One emergency recheck when the last source disappears. Never
-                # count a second 404 in the same pass or retry a failed mint twice.
-                if had_source and not record.ok_count:
+                # The host filter restricts writes, not the verified sources
+                # available to this runner. Other jobs cannot share live URLs.
+                waiting = [(h, n) for h, n in record.slots(targets)
+                           if can_upload(record.copy_for(h, n))]
+                if waiting and not record.ok_count:
                     for copy in record.copies:
-                        if copy.host in targets and copy.label in standby and copy.id:
+                        if copy.label in standby and copy.id and copy.status == UNKNOWN:
                             self.check_copy(record, copy)
                             if copy.status == OK:
                                 self.repair_file(record, targets)
                                 break
+                    if not record.ok_count:
+                        for h, n in waiting:
+                            target = record.copy_for(h, n)
+                            if target and not target.id and can_upload(target):
+                                target.error = "source unavailable; upload not started"
+                            if self.deadline:
+                                print(f"::warning::{h} slot {n}: no verified source on this runner; "
+                                      "upload not started", file=sys.stderr, flush=True)
             # On confirmed loss, refresh the other listings even if their daily
             # checks are not due yet. Never use them as byte sources.
             if not manual_before and record.needs_manual_recovery:
