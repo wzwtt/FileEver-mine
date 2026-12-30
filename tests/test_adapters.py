@@ -248,6 +248,26 @@ class BuzzheavierTests(BaseAdapterTest):
 
 
 class VikingFileTests(BaseAdapterTest):
+    def test_complete_retries_only_metadata_and_exhausts(self):
+        for statuses in ((500, 503, 200), (500, 500, 500)):
+            requests = []
+            base = self._handler({}, [])
+            def handler(request):
+                requests.append(request)
+                if request.url.path == "/api/complete-upload":
+                    return httpx.Response(statuses[len(requests)-4], json={"hash": "done"})
+                return base(request)
+            adapter = VikingFileAdapter(make_config(self.tmp))
+            with mocked_client("fileever.hosts.vikingfile.make_client", handler), mock.patch("time.sleep"):
+                if statuses[-1] == 200:
+                    self.assertEqual(adapter.upload(self.source, "test.bin", len(self.payload)).id, "done")
+                else:
+                    with self.assertRaisesRegex(UploadError, "HTTP 500"):
+                        adapter.upload(self.source, "test.bin", len(self.payload))
+            self.assertEqual([r.method for r in requests], ["POST", "PUT", "PUT"] + ["POST"] * 3)
+            self.assertEqual(len({r.content for r in requests[-3:]}), 1)
+
+
     @staticmethod
     def _handler(puts: dict, complete_requests: list[dict]):
         def handler(request):
@@ -366,6 +386,30 @@ class VikingFileTests(BaseAdapterTest):
 
 
 class ZeroFSTests(BaseAdapterTest):
+    def test_part_404_retries_only_affected_part(self):
+        for mode, count in (("temporary", 2), ("persistent", 3), ("NoSuchUpload", 1)):
+            puts = []
+            def handler(request):
+                if request.url.path == "/api/initiate-upload/":
+                    self.assertEqual(json.loads(request.content)["bucket_code"], "e3")
+                    return httpx.Response(200, json={"upload_type": "multi", "completion_token": "ct",
+                        "part_urls": ["https://s3.test/a", "https://s3.test/b"]})
+                if request.method == "PUT":
+                    puts.append(request.url.path)
+                    if puts[-1] == "/b" and (mode != "temporary" or len(puts) == 2):
+                        return httpx.Response(404, text=mode)
+                    return httpx.Response(200, headers={"ETag": "ok"})
+                return httpx.Response(200, json={"file_id": "done"})
+            adapter = ZeroFSAdapter(make_config(self.tmp))
+            with mocked_client("fileever.hosts.zerofs.make_client", handler), mock.patch("time.sleep"):
+                if mode == "temporary":
+                    self.assertEqual(adapter.upload(self.source, "test.bin", len(self.payload)).id, "done")
+                else:
+                    with self.assertRaisesRegex(SessionExpired, "part 2 rejected"):
+                        adapter.upload(self.source, "test.bin", len(self.payload))
+            self.assertEqual(puts, ["/a"] + ["/b"] * count)
+
+
     def test_single_upload(self):
         puts: dict = {}
         completes: list[dict] = []

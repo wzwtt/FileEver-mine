@@ -79,6 +79,18 @@ class PolicyTests(unittest.TestCase):
         self.ledger.save(self.record)
         return copy.id
 
+    def test_isolated_runner_retries_single_seed_before_upload(self):
+        from fileever.errors import Transient
+        self.service.deadline = float("inf")
+        seed = self.record.copy_for(BH)
+        self.browser.mint.side_effect = [Transient(), self.mint(BH, seed.id)]
+        with patch("fileever.service.time.sleep") as sleep:
+            result = self.sync(V)
+        sleep.assert_called_once_with(10)
+        self.assertEqual(result.copy_for(V).status, PRESENT)
+        self.assertEqual(len(self.uploads), 2)
+
+
     def test_isolated_zerofs_runner_rechecks_unknown_buzzheavier_sibling(self):
         from fileever.errors import Challenge
         r = self.sync()
@@ -157,6 +169,23 @@ class PolicyTests(unittest.TestCase):
         self.assertIn("stage=transfer parts=0/2 HTTP=400", error)
         self.assertNotIn("secret-token", str(r.to_dict()))
         self.assertEqual(due_keys([r], host=Z, now=parse_iso(r.updated_at) + timedelta(hours=5)), [r.key])
+
+    def test_manual_retry_only_bypasses_empty_failed_slot_cooldown(self):
+        r = self.sync()
+        target = r.copy_for(Z)
+        target.status = REPAIR_FAILED
+        target.next_check = add_days(r.updated_at, 1)
+        with patch.dict(os.environ, FILEEVER_RETRY_FAILED="1"):
+            self.assertEqual(due_keys([r], host=Z), [])
+            target.id = ""
+            target.pending_id = "pending"
+            self.assertEqual(due_keys([r], host=Z), [])
+            target.pending_id = None
+            self.assertEqual(due_keys([r], host=Z), [r.key])
+            self.ledger.save(r)
+            self.assertEqual(self.sync(Z).copy_for(Z).status, PRESENT)
+            self.assertEqual(len(self.uploads), 5)
+        self.assertEqual(due_keys([r], host=Z), [])
 
     def test_one_local_then_three_cloud_uploads(self):
         self.assertEqual([c.id for c in self.record.copies], ["1"])

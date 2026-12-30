@@ -575,6 +575,19 @@ class FileEverService:
                             if copy.status == OK:
                                 self.repair_file(record, targets)
                                 break
+                    # A fresh isolated runner may have just one seed. Give
+                    # transient verification failures one more chance after
+                    # trying all siblings. Never retry a loss or a mismatch.
+                    if not record.ok_count and self.deadline and time.monotonic() + 120 < self.deadline:
+                        retry = next((c for c in record.copies
+                                      if record.active(c) and record.readable(c) and c.id
+                                      and c.status == UNKNOWN and not c.missing_hits
+                                      and (c.error or "").startswith("verification unavailable")), None)
+                        if retry:
+                            time.sleep(10)
+                            self.check_copy(record, retry)
+                            if retry.status == OK:
+                                self.repair_file(record, targets)
                     if not record.ok_count:
                         for h, n in waiting:
                             target = record.copy_for(h, n)

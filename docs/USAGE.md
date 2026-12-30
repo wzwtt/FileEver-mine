@@ -305,6 +305,13 @@ sessions are ignored. SHA-256 integrity checks remain enabled.
   renew its source URL and retry once from a live local checkpoint.
   Check the batch log for part counters and the health report for the
   failing stage. Temporary failures are eligible for retry after four hours.
+  Manual dispatch with `retry_failed` bypasses that delay only for failed
+  uploads without a file ID or pending replacement. Verification-only runs
+  never upload. Scheduled ZeroFS uploads use e3 (US East) by default.
+  A transient part PUT 404 can be retried twice within the same session.
+  A published file returning 404 is still marked missing immediately.
+  VikingFile retries completion twice on HTTP 500/502/503/504 using the
+  same upload ID and ETags. Persistent errors still fail the health check.
 
 ---
 
@@ -372,7 +379,7 @@ browser:
   timeout_seconds: 90
 hosts:
   buzzheavier: {enabled: true, account_id: ""}
-  zerofs: {enabled: true, bucket_code: "e1"}
+  zerofs: {enabled: true, bucket_code: "e3"}
   vikingfile: {enabled: true, user: ""}
 ```
 

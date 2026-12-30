@@ -40,7 +40,7 @@ hosts:
     account_id: ""         # optional; anonymous uploads work without it
   zerofs:
     enabled: true
-    bucket_code: "e1"      # ZeroFS storage region code
+    bucket_code: "e3"      # ZeroFS storage region code
   vikingfile:
     enabled: true
     user: ""               # empty for anonymous uploads

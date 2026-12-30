@@ -24,7 +24,7 @@ DEFAULTS: dict[str, Any] = {
     },
     "hosts": {
         "buzzheavier": {"enabled": True, "account_id": ""},
-        "zerofs": {"enabled": True, "bucket_code": "e1"},
+        "zerofs": {"enabled": True, "bucket_code": "e3"},
         "vikingfile": {"enabled": True, "user": ""},
     },
 }
@@ -84,7 +84,7 @@ class Config:
         if name == "buzzheavier":
             cfg = {**cfg, "account_id": os.environ.get("BUZZHEAVIER_ACCOUNT_ID", cfg.get("account_id", ""))}
         elif name == "zerofs":
-            cfg = {**cfg, "bucket_code": os.environ.get("ZEROOFS_BUCKET_CODE", cfg.get("bucket_code", "e1"))}
+            cfg = {**cfg, "bucket_code": os.environ.get("ZEROOFS_BUCKET_CODE", cfg.get("bucket_code", "e3"))}
         elif name == "vikingfile":
             cfg = {**cfg, "user": os.environ.get("VIKINGFILE_USER", cfg.get("user", ""))}
         return cfg

@@ -92,7 +92,7 @@ class ZeroFSAdapter(HostAdapter):
             "file_size": size,
             "folder_id": None,
             "content_type": "application/octet-stream",
-            "bucket_code": self.cfg.get("bucket_code") or "e1",
+            "bucket_code": self.cfg.get("bucket_code") or "e3",
             "note": "",
             "token": "",
             "chunk_size": part_size,
@@ -199,6 +199,11 @@ class ZeroFSAdapter(HostAdapter):
                         headers=state["ssec"],
                         timeout=max(self.timeout, 300),
                     )
+                    # A part PUT is not a published listing. Retry only this
+                    # part unless storage explicitly discarded the upload.
+                    if (part.status_code == 404 and attempt < 3
+                            and "NoSuchUpload" not in part.text[:1024]):
+                        raise Transient(f"ZeroFS part {part_number} HTTP 404")
                     if part.status_code in (401, 403, 404, 410):
                         raise SessionExpired(
                             f"ZeroFS part {part_number} rejected (HTTP {part.status_code})"

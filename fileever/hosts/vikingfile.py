@@ -96,7 +96,14 @@ class VikingFileAdapter(HostAdapter):
             for index in range(len(urls)):
                 form[f"parts[{index}][PartNumber]"] = str(index + 1)
                 form[f"parts[{index}][ETag]"] = str(etags[str(index)])
-            complete = client.post(f"{BASE}/api/complete-upload", data=form, timeout=self.timeout)
+            # Keep the same multipart upload ID and ordered ETags. A
+            # temporary server error must not restart the data transfer.
+            for attempt in range(3):
+                complete = client.post(f"{BASE}/api/complete-upload", data=form,
+                                       timeout=max(self.timeout, 180))
+                if complete.status_code not in (500, 502, 503, 504) or attempt == 2:
+                    break
+                time.sleep(5 * (attempt + 1))
             if complete.status_code in (404, 410):
                 raise SessionExpired(f"VikingFile upload session gone (HTTP {complete.status_code})")
             if complete.status_code in (401, 403, 429):

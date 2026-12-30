@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from datetime import datetime
 from typing import Iterable
 
@@ -52,6 +53,9 @@ def can_upload(copy: Copy | None, now: datetime | None = None) -> bool:
         return True
     if copy.status in ("superseded", OK) or copy.pending_id:
         return False
+    if (copy.status == REPAIR_FAILED and not copy.id
+            and os.environ.get("FILEEVER_RETRY_FAILED") == "1"):
+        return True
     if copy.status == LOST:
         return True  # Only scheduled once a verified seed is available again.
     return (not copy.id or copy.status == MISSING) and is_due(copy.next_check, now)
