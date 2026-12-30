@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-30T10:45:47Z",
+  "updated_at": "2026-12-30T16:05:23Z",
   "file_count": 5,
   "files": [
     {
@@ -8,21 +8,41 @@
       "name": "20261129骑行顺溪.tar.gpg",
       "size": 64772500727,
       "quorum": 2,
-      "third_due": {},
-      "ok_count": 1,
+      "third_due": {
+        "buzzheavier": "2027-01-02T15:56:01Z"
+      },
+      "ok_count": 2,
       "complete": false,
       "replica_policy": {
         "buzzheavier": "read_write",
         "zerofs": "write_only",
         "vikingfile": "write_only"
       },
-      "updated_at": "2026-12-30T10:45:47Z",
+      "updated_at": "2026-12-30T16:05:23Z",
       "copies": [
         {
           "host": "buzzheavier",
           "slot": 1,
           "status": "ok",
-          "next_check": "2026-12-31T10:40:28Z"
+          "next_check": "2026-12-31T13:51:47Z"
+        },
+        {
+          "host": "zerofs",
+          "slot": 1,
+          "status": "repair_failed",
+          "next_check": "2026-12-30T18:31:30Z"
+        },
+        {
+          "host": "vikingfile",
+          "slot": 1,
+          "status": "repair_failed",
+          "next_check": "2026-12-30T20:05:02Z"
+        },
+        {
+          "host": "buzzheavier",
+          "slot": 2,
+          "status": "ok",
+          "next_check": "2026-12-31T15:56:01Z"
         }
       ]
     },
@@ -41,13 +61,13 @@
         "zerofs": "write_only",
         "vikingfile": "write_only"
       },
-      "updated_at": "2026-12-29T15:56:00Z",
+      "updated_at": "2026-12-30T16:05:23Z",
       "copies": [
         {
           "host": "buzzheavier",
           "slot": 1,
           "status": "ok",
-          "next_check": "2026-12-30T08:17:41Z"
+          "next_check": "2026-12-31T13:50:32Z"
         },
         {
           "host": "buzzheavier",
@@ -65,7 +85,7 @@
           "host": "vikingfile",
           "slot": 1,
           "status": "present",
-          "next_check": "2026-12-30T08:18:02Z"
+          "next_check": "2026-12-31T13:50:33Z"
         }
       ]
     },
@@ -109,21 +129,35 @@
       "name": "20261203骑行珍岙村枫林.tar.gpg",
       "size": 48761560246,
       "quorum": 2,
-      "third_due": {},
-      "ok_count": 1,
+      "third_due": {
+        "buzzheavier": "2027-01-02T15:33:56Z"
+      },
+      "ok_count": 2,
       "complete": false,
       "replica_policy": {
         "buzzheavier": "read_write",
         "zerofs": "write_only",
         "vikingfile": "write_only"
       },
-      "updated_at": "2026-12-30T06:43:30Z",
+      "updated_at": "2026-12-30T16:05:23Z",
       "copies": [
         {
           "host": "buzzheavier",
           "slot": 1,
           "status": "ok",
-          "next_check": "2026-12-31T06:43:30Z"
+          "next_check": "2026-12-31T13:50:30Z"
+        },
+        {
+          "host": "zerofs",
+          "slot": 1,
+          "status": "repair_failed",
+          "next_check": "2026-12-30T18:33:46Z"
+        },
+        {
+          "host": "buzzheavier",
+          "slot": 2,
+          "status": "ok",
+          "next_check": "2026-12-31T15:33:56Z"
         }
       ]
     },
@@ -131,18 +165,18 @@
       "key": "f_ea7067988b8384b8",
       "name": "FileEver-smoke-4fb7507.txt",
       "size": 16640,
-      "quorum": 2,
+      "quorum": 3,
       "third_due": {
         "buzzheavier": "2026-12-30T12:58:33Z"
       },
-      "ok_count": 2,
+      "ok_count": 3,
       "complete": true,
       "replica_policy": {
         "buzzheavier": "read_write",
         "zerofs": "write_only",
         "vikingfile": "write_only"
       },
-      "updated_at": "2026-12-29T15:57:25Z",
+      "updated_at": "2026-12-30T16:05:23Z",
       "copies": [
         {
           "host": "buzzheavier",
@@ -154,7 +188,7 @@
           "host": "buzzheavier",
           "slot": 2,
           "status": "ok",
-          "next_check": "2026-12-30T15:57:04Z"
+          "next_check": "2026-12-31T13:50:35Z"
         },
         {
           "host": "zerofs",
@@ -167,6 +201,12 @@
           "slot": 1,
           "status": "present",
           "next_check": "2026-12-30T15:57:05Z"
+        },
+        {
+          "host": "buzzheavier",
+          "slot": 3,
+          "status": "ok",
+          "next_check": "2026-12-31T13:50:38Z"
         }
       ]
     }

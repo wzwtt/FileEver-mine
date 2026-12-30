@@ -4,7 +4,7 @@
   "size": 16640,
   "sha256": "ea7067988b8384b851a120ef35672fc13830d2e9d5187d1452b860c22adaa557",
   "sample_hash": "4a659e14f2e4f1857ed09b525648b4e5d68d2defd66e63cf9b8cd7afc7c9714c",
-  "quorum": 2,
+  "quorum": 3,
   "replica_policy": {
     "buzzheavier": "read_write",
     "zerofs": "write_only",
@@ -14,7 +14,7 @@
     "buzzheavier": "2026-12-30T12:58:33Z"
   },
   "created_at": "2026-12-27T10:48:02Z",
-  "updated_at": "2026-12-29T15:57:25Z",
+  "updated_at": "2026-12-30T16:05:23Z",
   "notes": "",
   "copies": [
     {
@@ -43,9 +43,9 @@
       "read_mode": "browser",
       "status": "ok",
       "size": 16640,
-      "last_checked": "2026-12-29T15:57:03Z",
-      "last_ok": "2026-12-29T15:57:04Z",
-      "next_check": "2026-12-30T15:57:04Z",
+      "last_checked": "2026-12-30T13:50:33Z",
+      "last_ok": "2026-12-30T13:50:35Z",
+      "next_check": "2026-12-31T13:50:35Z",
       "next_refresh": null,
       "error": null,
       "fingerprint": "browser:chrome",
@@ -85,6 +85,24 @@
       "next_refresh": null,
       "error": null,
       "fingerprint": null,
+      "missing_hits": 0,
+      "pending_id": null,
+      "pending_hits": 0
+    },
+    {
+      "host": "buzzheavier",
+      "slot": 3,
+      "id": "xc0bz1e8qff3",
+      "url": "https://buzzheavier.com/xc0bz1e8qff3",
+      "read_mode": "browser",
+      "status": "ok",
+      "size": 16640,
+      "last_checked": "2026-12-30T13:50:37Z",
+      "last_ok": "2026-12-30T13:50:38Z",
+      "next_check": "2026-12-31T13:50:38Z",
+      "next_refresh": null,
+      "error": null,
+      "fingerprint": "browser:chrome",
       "missing_hits": 0,
       "pending_id": null,
       "pending_hits": 0
