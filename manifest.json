@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "updated_at": "2026-12-29T15:57:25Z",
-  "file_count": 3,
+  "updated_at": "2026-12-30T06:43:30Z",
+  "file_count": 4,
   "files": [
     {
       "key": "f_31fd177045ef2a63",
@@ -78,6 +78,29 @@
           "slot": 1,
           "status": "unknown",
           "next_check": null
+        }
+      ]
+    },
+    {
+      "key": "f_9497176c2e7bf7aa",
+      "name": "20261203骑行珍岙村枫林.tar.gpg",
+      "size": 48761560246,
+      "quorum": 2,
+      "third_due": {},
+      "ok_count": 1,
+      "complete": false,
+      "replica_policy": {
+        "buzzheavier": "read_write",
+        "zerofs": "write_only",
+        "vikingfile": "write_only"
+      },
+      "updated_at": "2026-12-30T06:43:30Z",
+      "copies": [
+        {
+          "host": "buzzheavier",
+          "slot": 1,
+          "status": "ok",
+          "next_check": "2026-12-31T06:43:30Z"
         }
       ]
     },

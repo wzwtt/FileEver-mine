@@ -1,0 +1,37 @@
+{
+  "key": "f_9497176c2e7bf7aa",
+  "name": "20261203骑行珍岙村枫林.tar.gpg",
+  "size": 48761560246,
+  "sha256": "9497176c2e7bf7aa63759520d019bf12f11fd31834569be3ef216f48055cde65",
+  "sample_hash": "1eaf96e8ada968c326e6657daa3f6a385dbaa2f3d94ce156b5049cd1f5e08e56",
+  "quorum": 2,
+  "replica_policy": {
+    "buzzheavier": "read_write",
+    "zerofs": "write_only",
+    "vikingfile": "write_only"
+  },
+  "third_due": {},
+  "created_at": "2026-12-30T03:10:47Z",
+  "updated_at": "2026-12-30T06:43:30Z",
+  "notes": "",
+  "copies": [
+    {
+      "host": "buzzheavier",
+      "slot": 1,
+      "id": "xxm8v673oll1",
+      "url": "https://buzzheavier.com/xxm8v673oll1",
+      "read_mode": "browser",
+      "status": "ok",
+      "size": 48761560246,
+      "last_checked": "2026-12-30T06:43:22Z",
+      "last_ok": "2026-12-30T06:43:30Z",
+      "next_check": "2026-12-31T06:43:30Z",
+      "next_refresh": null,
+      "error": null,
+      "fingerprint": "curl_cffi:chrome",
+      "missing_hits": 0,
+      "pending_id": null,
+      "pending_hits": 0
+    }
+  ]
+}
