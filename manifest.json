@@ -1,8 +1,31 @@
 {
   "version": 1,
-  "updated_at": "2026-12-30T06:43:30Z",
-  "file_count": 4,
+  "updated_at": "2026-12-30T10:45:47Z",
+  "file_count": 5,
   "files": [
+    {
+      "key": "f_04d5ce7c1502c70f",
+      "name": "20261129骑行顺溪.tar.gpg",
+      "size": 64772500727,
+      "quorum": 2,
+      "third_due": {},
+      "ok_count": 1,
+      "complete": false,
+      "replica_policy": {
+        "buzzheavier": "read_write",
+        "zerofs": "write_only",
+        "vikingfile": "write_only"
+      },
+      "updated_at": "2026-12-30T10:45:47Z",
+      "copies": [
+        {
+          "host": "buzzheavier",
+          "slot": 1,
+          "status": "ok",
+          "next_check": "2026-12-31T10:40:28Z"
+        }
+      ]
+    },
     {
       "key": "f_31fd177045ef2a63",
       "name": "20261121景山公园.tar.gpg",
