@@ -510,6 +510,26 @@ class FileEverService:
             self._finish_upload(record, copy, result)
         return record
 
+    def recheck_unknown(self, records, host=None):
+        """Verify existing IDs only. Never allocate or upload a replacement."""
+        checked = 0
+        for record in records:
+            for copy in list(record.copies):
+                if (copy.status != UNKNOWN or not checkable(record, copy)
+                        or copy.pending_id or (host and host != copy.host)
+                        or (record.sample_hash or "").startswith("v2:")):
+                    continue
+                if self.deadline and time.monotonic() >= self.deadline:
+                    return checked
+                self._link_cache.pop((copy.host, copy.id), None)
+                self.check_copy(record, copy)
+                if copy.status == UNKNOWN and copy.missing_hits == 1:
+                    self.check_copy(record, copy)
+                self.ledger.save(record)
+                checked += 1
+                print(f"{record.key} {copy.label}: recheck {copy.status}", flush=True)
+        return checked
+
     def _verify_pending(self, record: FileRecord, copy: Copy) -> Copy:
         """Finish verification of a replacement left by an older release."""
         copy.next_refresh = add_days(iso(), 1)

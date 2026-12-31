@@ -305,6 +305,17 @@ def report_health(records):
     return 1 if degraded else 0
 
 
+def cmd_recheck(args):
+    config = _config(args)
+    ledger = _ledger(config, args)
+    with FileEverService(config, ledger) as service:
+        checked = service.recheck_unknown(managed_records(ledger.all()), args.host)
+    if checked:
+        ledger.rebuild_manifest()
+    print(f"Rechecked {checked} existing IDs without uploading")
+    return 0
+
+
 def cmd_status(args) -> int:
     config = _config(args)
     ledger = _ledger(config, args)
@@ -472,6 +483,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true")
     p.add_argument("--verify-only", action="store_true", help="Force checks without uploading or refreshing")
     p.set_defaults(func=cmd_sync)
+
+    p = sub.add_parser("recheck", help="Verify unknown existing IDs without uploading")
+    p.add_argument("--host", default=None)
+    p.set_defaults(func=cmd_recheck)
 
     p = sub.add_parser("status", help="Show ledger status")
     p.add_argument("--json", action="store_true")

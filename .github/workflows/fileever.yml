@@ -86,7 +86,11 @@ jobs:
 
       - name: Report health when idle
         if: steps.plan.outputs.batches == '[]'
-        run: python -m fileever --data-dir ../fileever-data status --health
+        env:
+          HOST: ${{ inputs.host || '' }}
+          FILEEVER_PROXY: ${{ secrets.FILEEVER_PROXY }}
+          FILEEVER_BATCH_SECONDS: '600'
+        run: bash .github/recheck.sh
 
       - name: Upload batch files
         if: steps.plan.outputs.batches != '[]'
@@ -208,4 +212,8 @@ jobs:
           fi
 
       - name: Report health after persisting changes
-        run: python -m fileever --data-dir ../fileever-data status --health
+        env:
+          HOST: ${{ inputs.host || '' }}
+          FILEEVER_PROXY: ${{ secrets.FILEEVER_PROXY }}
+          FILEEVER_BATCH_SECONDS: '600'
+        run: bash .github/recheck.sh

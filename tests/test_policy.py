@@ -239,6 +239,37 @@ class PolicyTests(unittest.TestCase):
         self.ledger.save(r)
         return self.sync()
 
+    def test_recheck_third_after_challenge_without_reupload(self):
+        from fileever.errors import Challenge
+        r = self.mature()
+        third = r.copy_for(BH, 3)
+        original = third.id
+        third.status, third.last_ok = UNKNOWN, None
+        self.ledger.save(r)
+        self.browser.mint.side_effect = Challenge()
+        self.assertEqual(self.service.recheck_unknown(self.ledger.all()), 1)
+        self.assertEqual(self.ledger.load(r.key).copy_for(BH, 3).status, UNKNOWN)
+        self.browser.mint.side_effect = self.mint
+        self.assertEqual(self.service.recheck_unknown(self.ledger.all(), Z), 0)
+        self.assertEqual(self.service.recheck_unknown(self.ledger.all()), 1)
+        restored = self.ledger.load(r.key)
+        self.assertEqual(restored.copy_for(BH, 3).id, original)
+        self.assertEqual(restored.ok_count, 3)
+        self.assertEqual(self.service.recheck_unknown(self.ledger.all()), 0)
+        self.assertEqual(len(self.uploads), 5)
+
+    def test_recheck_preserves_loss_and_hash_rules(self):
+        r = self.mature()
+        r.copy_for(BH, 3).status = UNKNOWN
+        r.copy_for(BH, 2).status = UNKNOWN
+        self.dead.add(r.copy_for(BH, 2).id)
+        with patch.object(self.service, "_sample_ok", return_value=False):
+            self.assertEqual(self.service.recheck_unknown([r]), 2)
+        self.assertEqual(r.copy_for(BH, 2).status, MISSING)
+        self.assertEqual(r.copy_for(BH, 3).status, REPAIR_FAILED)
+        self.assertEqual(self.service.recheck_unknown([r]), 0)
+        self.assertEqual(len(self.uploads), 5)
+
     def test_legacy_pair_anchor_survives_patrol_and_readd(self):
         import json
         r = self.sync()

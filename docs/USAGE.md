@@ -438,3 +438,14 @@ To retire a test record without deleting it, list its exact key on a line
 in `.fileever-ignore` at the repository root. Scheduled plans, automatic
 sync selection and health reporting skip those keys. Normal status still
 lists them. Explicit keys and batch files override this filter.
+
+### Rechecking an uploaded file
+
+Actions saves new IDs before the final health check. The commit runner
+(or the plan runner on an idle run) checks unknown existing IDs in up to
+two passes with a fresh process per pass. It respects the host filter and
+`.fileever-ignore`. Each pass has a ten-minute soft budget.
+Run `python -m fileever recheck --host buzzheavier` to do one local pass.
+This only verifies existing IDs. It never uploads or removes files.
+Unresolved replicas still fail the final health check. A confirmed loss
+remains eligible for repair in the next sync.
