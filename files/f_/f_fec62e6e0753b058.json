@@ -1,0 +1,37 @@
+{
+  "key": "f_fec62e6e0753b058",
+  "name": "20261210骑行西湾.tar.gpg",
+  "size": 44695931435,
+  "sha256": "fec62e6e0753b058b06582e793ff445236f7a9025367a2425465be43c2335572",
+  "sample_hash": "dd28f09e28c6ec9428f7d40cb9fa0dd304510ddf36fb0a4d7bd3f8a1c9e2dc44",
+  "quorum": 2,
+  "replica_policy": {
+    "buzzheavier": "read_write",
+    "zerofs": "write_only",
+    "vikingfile": "write_only"
+  },
+  "third_due": {},
+  "created_at": "2026-12-31T08:22:44Z",
+  "updated_at": "2026-12-31T08:22:45Z",
+  "notes": "",
+  "copies": [
+    {
+      "host": "buzzheavier",
+      "slot": 1,
+      "id": "foyd8a15wb0r",
+      "url": "https://buzzheavier.com/foyd8a15wb0r",
+      "read_mode": "browser",
+      "status": "ok",
+      "size": 44695931435,
+      "last_checked": "2026-12-31T06:08:44Z",
+      "last_ok": "2026-12-31T06:09:07Z",
+      "next_check": "2027-01-01T06:09:07Z",
+      "next_refresh": null,
+      "error": null,
+      "fingerprint": "browser:chrome",
+      "missing_hits": 0,
+      "pending_id": null,
+      "pending_hits": 0
+    }
+  ]
+}

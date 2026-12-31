@@ -1,0 +1,37 @@
+{
+  "key": "f_8154061862c98291",
+  "name": "20261130骑行珑玥潭.tar.gpg",
+  "size": 41715258569,
+  "sha256": "8154061862c982916f72be2f08dcea0feebc065fccefb786f5c3e30a10463870",
+  "sample_hash": "92b4d8f44209c6fd91a7ce4fca73908d2ddeef6ee4baac0bd1c000bf555c41a9",
+  "quorum": 2,
+  "replica_policy": {
+    "buzzheavier": "read_write",
+    "zerofs": "write_only",
+    "vikingfile": "write_only"
+  },
+  "third_due": {},
+  "created_at": "2026-12-31T08:04:57Z",
+  "updated_at": "2026-12-31T08:22:45Z",
+  "notes": "",
+  "copies": [
+    {
+      "host": "buzzheavier",
+      "slot": 1,
+      "id": "8l9kj6kmfhf9",
+      "url": "https://buzzheavier.com/8l9kj6kmfhf9",
+      "read_mode": "browser",
+      "status": "ok",
+      "size": 41715258569,
+      "last_checked": "2026-12-31T08:21:56Z",
+      "last_ok": "2026-12-31T08:22:20Z",
+      "next_check": "2027-01-01T08:22:20Z",
+      "next_refresh": null,
+      "error": null,
+      "fingerprint": "browser:chrome",
+      "missing_hits": 0,
+      "pending_id": null,
+      "pending_hits": 0
+    }
+  ]
+}

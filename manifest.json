@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "updated_at": "2026-12-31T06:36:44Z",
-  "file_count": 5,
+  "updated_at": "2026-12-31T08:22:45Z",
+  "file_count": 7,
   "files": [
     {
       "key": "f_04d5ce7c1502c70f",
@@ -131,6 +131,29 @@
       ]
     },
     {
+      "key": "f_8154061862c98291",
+      "name": "20261130骑行珑玥潭.tar.gpg",
+      "size": 41715258569,
+      "quorum": 2,
+      "third_due": {},
+      "ok_count": 1,
+      "complete": false,
+      "replica_policy": {
+        "buzzheavier": "read_write",
+        "zerofs": "write_only",
+        "vikingfile": "write_only"
+      },
+      "updated_at": "2026-12-31T08:22:45Z",
+      "copies": [
+        {
+          "host": "buzzheavier",
+          "slot": 1,
+          "status": "ok",
+          "next_check": "2027-01-01T08:22:20Z"
+        }
+      ]
+    },
+    {
       "key": "f_9497176c2e7bf7aa",
       "name": "20261203骑行珍岙村枫林.tar.gpg",
       "size": 48761560246,
@@ -219,6 +242,29 @@
           "slot": 3,
           "status": "ok",
           "next_check": "2027-01-01T06:33:56Z"
+        }
+      ]
+    },
+    {
+      "key": "f_fec62e6e0753b058",
+      "name": "20261210骑行西湾.tar.gpg",
+      "size": 44695931435,
+      "quorum": 2,
+      "third_due": {},
+      "ok_count": 1,
+      "complete": false,
+      "replica_policy": {
+        "buzzheavier": "read_write",
+        "zerofs": "write_only",
+        "vikingfile": "write_only"
+      },
+      "updated_at": "2026-12-31T08:22:45Z",
+      "copies": [
+        {
+          "host": "buzzheavier",
+          "slot": 1,
+          "status": "ok",
+          "next_check": "2027-01-01T06:09:07Z"
         }
       ]
     }
