@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "updated_at": "2026-12-31T12:21:42Z",
-  "file_count": 8,
+  "updated_at": "2026-12-31T17:25:32Z",
+  "file_count": 9,
   "files": [
     {
       "key": "f_04d5ce7c1502c70f",
@@ -216,6 +216,29 @@
           "slot": 1,
           "status": "present",
           "next_check": "2026-12-31T18:50:12Z"
+        }
+      ]
+    },
+    {
+      "key": "f_ab81448c26217c5f",
+      "name": "20261204驾车半天山.tar.gpg",
+      "size": 62635513157,
+      "quorum": 2,
+      "third_due": {},
+      "ok_count": 1,
+      "complete": false,
+      "replica_policy": {
+        "buzzheavier": "read_write",
+        "zerofs": "write_only",
+        "vikingfile": "write_only"
+      },
+      "updated_at": "2026-12-31T17:25:32Z",
+      "copies": [
+        {
+          "host": "buzzheavier",
+          "slot": 1,
+          "status": "ok",
+          "next_check": "2027-01-01T16:45:16Z"
         }
       ]
     },

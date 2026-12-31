@@ -1,0 +1,37 @@
+{
+  "key": "f_ab81448c26217c5f",
+  "name": "20261204驾车半天山.tar.gpg",
+  "size": 62635513157,
+  "sha256": "ab81448c26217c5fb5830ccd7e5093dfa660be3a85d1e94da74fe5a2bdcfbd1a",
+  "sample_hash": "4c1a780d2ea30408459683115528f62dc0d778ac1b152a971545bb7aa24699ba",
+  "quorum": 2,
+  "replica_policy": {
+    "buzzheavier": "read_write",
+    "zerofs": "write_only",
+    "vikingfile": "write_only"
+  },
+  "third_due": {},
+  "created_at": "2026-12-31T17:25:32Z",
+  "updated_at": "2026-12-31T17:25:32Z",
+  "notes": "",
+  "copies": [
+    {
+      "host": "buzzheavier",
+      "slot": 1,
+      "id": "etn905l6a4l5",
+      "url": "https://buzzheavier.com/etn905l6a4l5",
+      "read_mode": "browser",
+      "status": "ok",
+      "size": 62635513157,
+      "last_checked": "2026-12-31T16:44:52Z",
+      "last_ok": "2026-12-31T16:45:16Z",
+      "next_check": "2027-01-01T16:45:16Z",
+      "next_refresh": null,
+      "error": null,
+      "fingerprint": "browser:chrome",
+      "missing_hits": 0,
+      "pending_id": null,
+      "pending_hits": 0
+    }
+  ]
+}
