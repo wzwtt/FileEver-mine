@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "updated_at": "2026-12-31T08:22:45Z",
-  "file_count": 7,
+  "updated_at": "2026-12-31T12:21:42Z",
+  "file_count": 8,
   "files": [
     {
       "key": "f_04d5ce7c1502c70f",
@@ -43,6 +43,29 @@
           "slot": 2,
           "status": "ok",
           "next_check": "2027-01-01T06:31:53Z"
+        }
+      ]
+    },
+    {
+      "key": "f_151dd245ee55469d",
+      "name": "20261118骑行永宁大桥.tar.gpg",
+      "size": 50606028266,
+      "quorum": 2,
+      "third_due": {},
+      "ok_count": 1,
+      "complete": false,
+      "replica_policy": {
+        "buzzheavier": "read_write",
+        "zerofs": "write_only",
+        "vikingfile": "write_only"
+      },
+      "updated_at": "2026-12-31T12:21:42Z",
+      "copies": [
+        {
+          "host": "buzzheavier",
+          "slot": 1,
+          "status": "ok",
+          "next_check": "2027-01-01T11:26:16Z"
         }
       ]
     },

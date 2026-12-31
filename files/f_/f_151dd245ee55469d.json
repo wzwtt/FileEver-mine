@@ -1,0 +1,37 @@
+{
+  "key": "f_151dd245ee55469d",
+  "name": "20261118骑行永宁大桥.tar.gpg",
+  "size": 50606028266,
+  "sha256": "151dd245ee55469d60a248df95beb1c07e381d498fb225051f8a6c1ee3a370e7",
+  "sample_hash": "de46f833dccd5839a0cf345f71f75d187b23c08c9487dc336a8cdcfa95df078a",
+  "quorum": 2,
+  "replica_policy": {
+    "buzzheavier": "read_write",
+    "zerofs": "write_only",
+    "vikingfile": "write_only"
+  },
+  "third_due": {},
+  "created_at": "2026-12-31T12:21:42Z",
+  "updated_at": "2026-12-31T12:21:42Z",
+  "notes": "",
+  "copies": [
+    {
+      "host": "buzzheavier",
+      "slot": 1,
+      "id": "x7nag5j57mjg",
+      "url": "https://buzzheavier.com/x7nag5j57mjg",
+      "read_mode": "browser",
+      "status": "ok",
+      "size": 50606028266,
+      "last_checked": "2026-12-31T11:25:54Z",
+      "last_ok": "2026-12-31T11:26:16Z",
+      "next_check": "2027-01-01T11:26:16Z",
+      "next_refresh": null,
+      "error": null,
+      "fingerprint": "browser:chrome",
+      "missing_hits": 0,
+      "pending_id": null,
+      "pending_hits": 0
+    }
+  ]
+}
