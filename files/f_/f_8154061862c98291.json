@@ -10,9 +10,11 @@
     "zerofs": "write_only",
     "vikingfile": "write_only"
   },
-  "third_due": {},
+  "third_due": {
+    "buzzheavier": "2027-01-03T19:23:01Z"
+  },
   "created_at": "2026-12-31T08:04:57Z",
-  "updated_at": "2026-12-31T19:21:34Z",
+  "updated_at": "2026-12-31T19:23:01Z",
   "notes": "",
   "copies": [
     {
@@ -75,14 +77,14 @@
       "id": "ym04lc335zho",
       "url": "https://buzzheavier.com/ym04lc335zho",
       "read_mode": "browser",
-      "status": "unknown",
+      "status": "ok",
       "size": 41715258569,
-      "last_checked": "2026-12-31T19:19:51Z",
-      "last_ok": null,
-      "next_check": "2027-01-01T19:19:51Z",
+      "last_checked": "2026-12-31T19:21:51Z",
+      "last_ok": "2026-12-31T19:23:01Z",
+      "next_check": "2027-01-01T19:23:01Z",
       "next_refresh": null,
-      "error": "verification unavailable (Challenge)",
-      "fingerprint": null,
+      "error": null,
+      "fingerprint": "browser:chrome",
       "missing_hits": 0,
       "pending_id": null,
       "pending_hits": 0
