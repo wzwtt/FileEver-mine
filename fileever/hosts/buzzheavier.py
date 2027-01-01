@@ -101,7 +101,7 @@ class BuzzheavierAdapter(HostAdapter):
                         if attempt >= 3:
                             break
                         time.sleep(1.5 * attempt)
-                raise UploadError(f"Buzzheavier part {index + 1} failed: {last_error}")
+                raise UploadError(f"Buzzheavier part {index + 1} failed {last_error}")
 
             parallel_map(upload_part, enumerate(ranges), workers=self.config.transfer_workers(part_size),
                          item_bytes=part_size)

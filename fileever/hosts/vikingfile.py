@@ -62,7 +62,7 @@ class VikingFileAdapter(HostAdapter):
                                 f"VikingFile part rejected (HTTP {part.status_code}); presigned URLs may have expired"
                             )
                         if part.status_code >= 500:
-                            raise Transient(f"VikingFile part HTTP {part.status_code}")
+                            raise Transient(f"VikingFile part {index + 1} HTTP {part.status_code}")
                         if part.status_code >= 400:
                             raise UploadError(f"VikingFile part HTTP {part.status_code}: {part.text[:200]}")
                         etag = (part.headers.get("etag") or "").strip('"')

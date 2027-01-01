@@ -61,7 +61,7 @@ handling details.
 
 ## Current limitations (known, accepted for MVP)
 
-- **Resume is local only.** New runners cannot resume partial uploads.
+- **Resume is best effort.** Large Actions jobs can restore sealed checkpoints with FILEEVER_RESUME_KEY while provider sessions remain valid.
 - Listing checks cannot establish download access or guarantee retention.
 - Healthy links are never re-uploaded on a timer.
 - Selectors in `browser.py` are the fragile part; a host redesign only touches

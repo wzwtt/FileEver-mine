@@ -141,10 +141,36 @@ jobs:
           name: batches
           path: batches
 
+      - name: Identify large transfer
+        id: resume
+        env:
+          BATCH: ${{ matrix.batch }}
+          ENABLED: ${{ secrets.FILEEVER_RESUME_KEY != '' }}
+        run: |
+          if [[ "$ENABLED" == true ]]; then
+            python - <<'PY' >> "$GITHUB_OUTPUT"
+          import hashlib, json, os
+          with open(f"batches/batch-{int(os.environ['BATCH'])}.json") as f:
+              batch = json.load(f)
+          if batch.get("scope"):
+              identity = json.dumps([batch["keys"], batch["scope"]]).encode()
+              print("prefix=resume-v1-" + hashlib.sha256(identity).hexdigest() + "-")
+          PY
+          fi
+
+      - uses: actions/cache/restore@v5
+        if: steps.resume.outputs.prefix != ''
+        with:
+          path: ${{ runner.temp }}/fileever-sealed
+          key: ${{ steps.resume.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ steps.resume.outputs.prefix }}
+
       - name: Run batch
         env:
           FILEEVER_BATCH_SECONDS: '18900'
-          FILEEVER_TRANSFER_WORKERS: '6'
+          FILEEVER_TRANSFER_WORKERS: '4'
+          FILEEVER_RESUME_DIR: ${{ runner.temp }}/fileever-sealed
+          FILEEVER_RESUME_KEY: ${{ steps.resume.outputs.prefix && secrets.FILEEVER_RESUME_KEY || '' }}
           VERIFY_ONLY: ${{ inputs.verify_only && 'true' || 'false' }}
           HOST: ${{ github.event.inputs.host || '' }}
         shell: bash
@@ -157,6 +183,19 @@ jobs:
             --changes-dir changes \
             --host "$HOST" "${flags[@]}" \
             --json
+
+      - name: Check for encrypted checkpoints
+        if: always() && steps.resume.outputs.prefix != ''
+        id: sealed
+        run: |
+          if [[ -d "$RUNNER_TEMP/fileever-sealed" ]]; then echo "ready=yes" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: actions/cache/save@v5
+        if: always() && steps.sealed.outputs.ready == 'yes'
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/fileever-sealed
+          key: ${{ steps.resume.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload changed records
         if: always()

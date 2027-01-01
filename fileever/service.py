@@ -16,10 +16,11 @@ import httpx
 from . import progress
 from .browser import BrowserMinter, DirectLink
 from .config import Config
-from .errors import Challenge, NotFound, PartSessionGone, SessionExpired, Transient, UploadError
+from .errors import Challenge, NotFound, PartSessionGone, SessionExpired, SourceReadError, Transient, UploadError
 from .hosts import HttpSource, LocalSource, get_adapter
 from .http import make_client, probe_range, sample_windows_from_http
 from .ledger import Ledger
+from .resume import checkpoint
 from .queue import can_upload, checkable, terminal_loss
 from .models import Copy, FileRecord, LOST, MISSING, OK, PRESENT, REPAIR_FAILED, SUPERSEDED, UNKNOWN
 from .util import sample_hash, add_days, iso, utcnow
@@ -474,7 +475,13 @@ class FileEverService:
             self._parts = (0, 0)
             try:
                 adapter = get_adapter(host, self.config)
-                for attempt in range(2):
+                restored = False
+                if not copy.part_cursor:
+                    copy.part_cursor = checkpoint(record, copy)
+                    restored = bool(copy.part_cursor)
+                    if restored:
+                        print(f"Restored encrypted checkpoint for {copy.label}", flush=True)
+                for attempt in range(3):
                     source = HttpSource(self.client, source_link.url, record.size, source_link.headers,
                                         workers=self.config.upload_workers)
                     try:
@@ -482,7 +489,13 @@ class FileEverService:
                         break
                     except (Challenge, Transient, NotFound, UploadError, httpx.TransportError) as exc:
                         done, total = self._parts
-                        if attempt or done >= total or (self.deadline and time.monotonic() >= self.deadline):
+                        if attempt >= 2 or (self.deadline and time.monotonic() >= self.deadline):
+                            raise
+                        if restored and isinstance(exc, SessionExpired):
+                            restored = False
+                            print("::warning::Restored session expired, restarting cleanly", flush=True)
+                            continue
+                        if done >= total:
                             raise
                         if (host == "zerofs" and isinstance(exc, PartSessionGone)
                                 and os.getenv("FILEEVER_ZEROFS_FAILOVER") == "1"
@@ -491,8 +504,10 @@ class FileEverService:
                             adapter.cfg = {**adapter.cfg, "bucket_code": "e4"}
                             print("::warning::ZeroFS multipart session gone, restarting once in e4",
                                   file=sys.stderr, flush=True)
-                        elif not copy.part_cursor:
+                        elif not copy.part_cursor and not isinstance(exc, SourceReadError):
                             raise
+                        if attempt:
+                            time.sleep(20)
                         # Refresh the signed source URL on the browser's owner thread.
                         self._link_cache.pop((candidate.host, candidate.id), None)
                         self.check_copy(record, candidate)
@@ -502,12 +517,14 @@ class FileEverService:
             except Exception as exc:
                 done, total = self._parts
                 stage = "init" if not total else "complete" if done == total else "transfer"
+                if isinstance(exc, SourceReadError):
+                    stage = "download"
                 # Never persist exception bodies, presigned URLs or upload credentials.
                 code = re.search(r"\bHTTP ([1-5]\d\d)\b", str(exc).split(":", 1)[0])
                 error = f"upload failed ({type(exc).__name__}) stage={stage} parts={done}/{total}"
                 if code:
                     error += f" HTTP={code[1]}"
-                part = re.match(r"ZeroFS part (\d+) ", str(exc))
+                part = re.match(r"(?:ZeroFS|Buzzheavier|VikingFile) part (\d+) ", str(exc))
                 if part:
                     error += f" part={part[1]}"
                 if self.deadline:

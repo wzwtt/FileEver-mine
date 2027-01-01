@@ -158,8 +158,15 @@ python -m fileever repair --limit 5
 Rerun the same upload on the same computer and ledger path to resume a
 valid session. FileEver stores temporary credentials in the local user cache
 (`%LOCALAPPDATA%/FileEver/resume` or `~/.cache/FileEver/resume`). Keep that
-directory private. Expired sessions and fresh Actions runners restart at
-byte zero. Public records and change artifacts omit upload sessions.
+directory private. Public records and change artifacts omit upload sessions.
+
+For files of at least 1 GiB, set the optional repository secret
+`FILEEVER_RESUME_KEY` to 32 random bytes encoded as 64 hex digits.
+Actions caches only authenticated encrypted upload checkpoints. Reuse
+requires a matching file, slot and region, a checkpoint under 24 hours old
+and a live provider session. Cache loss, key rotation, a hard runner stop
+before cache save or an expired session can require a fresh upload.
+The key is unrelated to filenames, which remain public.
 
 Process due checks and repairs.
 

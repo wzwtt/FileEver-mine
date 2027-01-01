@@ -29,6 +29,10 @@ class Transient(FileEverError):
     """A temporary network/5xx failure. Retry later, do not repair."""
 
 
+class SourceReadError(Transient):
+    """A ranged download failed before its destination PUT."""
+
+
 class RangeNotSupported(FileEverError):
     """The direct link does not honour HTTP Range requests."""
 

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Protocol
 
 import httpx
 
+from ..errors import FileEverError, SourceReadError, Transient
 from ..http import read_range_retry
 from ..util import chunk_ranges, parallel_map
 
@@ -45,6 +47,17 @@ class HttpSource:
         self.headers = headers or {}
         self.workers = workers
 
+    def _fetch(self, start, length):
+        try:
+            return read_range_retry(self.client, self.url, start, start + length - 1, self.headers)
+        except (FileEverError, httpx.TransportError) as exc:
+            # Split only failed byte ranges. Never change destination part numbering.
+            if isinstance(exc, (Transient, httpx.TransportError)) and length > 8 * 1024**2:
+                half = length // 2
+                return self._fetch(start, half) + self._fetch(start + half, length - half)
+            code = re.search(r"HTTP [1-5]\d\d", str(exc))
+            raise SourceReadError(code[0] if code else type(exc).__name__) from exc
+
     def read(self, start: int, length: int) -> bytes:
         if length <= 0:
             return b""
@@ -53,10 +66,9 @@ class HttpSource:
             # source ranges can be retried independently and read in parallel.
             def fetch(span):
                 offset, count = span
-                return read_range_retry(self.client, self.url, start + offset,
-                                        start + offset + count - 1, self.headers)
+                return self._fetch(start + offset, count)
             return b"".join(parallel_map(fetch, chunk_ranges(length, self.window), min(6, self.workers)))
-        return read_range_retry(self.client, self.url, start, start + length - 1, self.headers)
+        return self._fetch(start, length)
 
 
 @dataclass

@@ -146,6 +146,34 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(r.ok_count, 2)
         self.assertNotIn("private", str(r.to_dict()))
 
+    def test_encrypted_handoff_to_clean_runner(self):
+        from fileever.resume import checkpoint
+        from fileever.errors import SessionExpired
+        from fileever.models import Copy
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        state = {"upload_id": "private-token", "done": [0]}
+        copy = Copy(BH, "", slot=2)
+        with patch.dict(os.environ, FILEEVER_RESUME_KEY="ab"*32, FILEEVER_RESUME_DIR=str(root)):
+            checkpoint(self.record, copy, save=True, state=state)
+            blob, = root.glob("*.json")
+            self.assertNotIn("private-token", blob.read_text())
+            self.assertIsNone(checkpoint(self.record, Copy(BH, "", slot=3)))
+            with patch.dict(os.environ, FILEEVER_RESUME_KEY="cd"*32):
+                self.assertIsNone(checkpoint(self.record, copy))
+            with patch("fileever.resume.time.time", return_value=9999999999):
+                self.assertIsNone(checkpoint(self.record, copy))
+            calls = []
+            def upload(source, name, size, **kw):
+                calls.append(kw["cursor"])
+                if len(calls) == 1:
+                    raise SessionExpired("expired")
+                return self.upload(source, name, size)
+            self.adapter.upload.side_effect = upload
+            self.assertEqual(self.sync(BH).ok_count, 2)
+            self.assertEqual(calls, [state, None])
+            self.assertIsNone(checkpoint(self.record, copy))
+            self.assertNotIn("private-token", str(self.record.to_dict()))
+
     def test_scheduled_expired_part_restarts_once_in_fresh_region(self):
         from fileever.errors import PartSessionGone
         self.adapter.cfg = {"bucket_code": "e3"}

@@ -83,6 +83,23 @@ class LargeJobs(unittest.TestCase):
         with patch("fileever.hosts.base.read_range_retry", read):
             self.assertEqual(source.read(13, 103), bytes(range(13, 116)))
 
+    def test_split_failed_source_range_only(self):
+        from fileever.errors import SourceReadError, Transient
+        source = HttpSource(None, "url", 10**8)
+        spans = []
+        def read(client, url, start, end, headers):
+            spans.append((start, end))
+            if len(spans) == 1:
+                raise Transient("HTTP 500")
+            return b"a" if start == 17 else b"b"
+        length = 8 * 1024**2 + 1
+        with patch("fileever.hosts.base.read_range_retry", read):
+            self.assertEqual(source.read(17, length), b"ab")
+        self.assertEqual(spans, [(17, 16+length), (17, 16+length//2), (17+length//2, 16+length)])
+        with patch("fileever.hosts.base.read_range_retry", side_effect=Transient("HTTP 500 secret")):
+            with self.assertRaisesRegex(SourceReadError, "^HTTP 500$"):
+                source.read(0, 1)
+
     def test_fail_fast_and_memory_bound(self):
         with patch.dict(os.environ, {"FILEEVER_TRANSFER_WORKERS": "6"}):
             cfg = Config({})

@@ -7,6 +7,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Iterable
 
+from .resume import checkpoint
 from .models import FileRecord, OK, REPAIR_FAILED, UNKNOWN
 from .util import atomic_write_json, iso, parse_iso, read_json, safe_name, sha256_file, local_sample, sample_hash
 
@@ -41,6 +42,7 @@ class Ledger:
         return base / "FileEver" / "resume" / filename
 
     def save_cursor(self, record, copy, state):
+        checkpoint(record, copy, save=True, state=state)
         path = self.cursor_path(record, copy)
         if state is None:
             path.unlink(missing_ok=True)

@@ -171,8 +171,15 @@ remaining copies (or press *Run workflow* to trigger it immediately).
 Rerun the same upload on the same computer and ledger path to resume a
 valid session. FileEver stores temporary credentials in the local user cache
 (`%LOCALAPPDATA%/FileEver/resume` or `~/.cache/FileEver/resume`). Keep that
-directory private. Expired sessions and fresh Actions runners restart at
-byte zero. Public records and change artifacts omit upload sessions.
+directory private. Public records and change artifacts omit upload sessions.
+
+For files of at least 1 GiB, set the optional repository secret
+`FILEEVER_RESUME_KEY` to 32 random bytes encoded as 64 hex digits.
+Actions caches only authenticated encrypted upload checkpoints. Reuse
+requires a matching file, slot and region, a checkpoint under 24 hours old
+and a live provider session. Cache loss, key rotation, a hard runner stop
+before cache save or an expired session can require a fresh upload.
+The key is unrelated to filenames, which remain public.
 
 ### Health reporting
 
@@ -296,14 +303,14 @@ sessions are ignored. SHA-256 integrity checks remain enabled.
   a missing copy. Verification-only batches never upload and can share a runner. Each job
   owns only the assigned host's slots. Completed uploads survive a sibling
   job failure. The batch stops starting new parts after 315 minutes, with a
-  hard timeout at 325 minutes. Fresh runners restart unfinished transfers.
+  hard timeout at 325 minutes. Fresh runners can restore encrypted checkpoints when configured.
   At 64 GiB, allow more than 3.47 MiB/s of end-to-end throughput per copy.
 - **Memory**: big VikingFile parts (1 GB) automatically switch to a single
   worker to stay within runner memory.
 - **Tuning**: CI requests six workers, capped at 512 MiB of concurrent part
   payloads or one larger part. Buffer copies and browser memory are extra.
   Large source reads use independently retried ranges. A failed transfer can
-  renew its source URL and retry once from a live local checkpoint.
+  renew its source URL and retry up to twice within the job budget.
   Check the batch log for part counters and the health report for the
   failing stage. Temporary failures are eligible for retry after four hours.
   Manual dispatch with `retry_failed` bypasses that delay only for failed

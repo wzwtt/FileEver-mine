@@ -382,7 +382,7 @@ def cmd_plan(args) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     for index, (batch, target) in enumerate(batches, 1):
         (out_dir / f"batch-{index}.json").write_text(
-            json.dumps({"index": index, "keys": batch, "target": target}, indent=2, ensure_ascii=False),
+            json.dumps({"index": index, "keys": batch, "target": target, "scope": (target or args.host or isolated[batch[0]][0]) if isolated.get(batch[0]) else None}, indent=2, ensure_ascii=False),
             encoding="utf-8",
         )
     payload = {"keys": len(keys), "batches": len(batches), "indices": list(range(1, len(batches) + 1))}
