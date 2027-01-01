@@ -12,7 +12,7 @@ from .browser import BrowserMinter
 from .config import load_config
 from .ledger import Ledger
 from .models import OK, PRESENT, UNKNOWN
-from .queue import can_upload, checkable, due_copies, due_keys, files_needing_repair, plan_batches
+from .queue import checkable, due_copies, due_keys, files_needing_repair, plan_batches
 from .service import FileEverService
 from .util import human_size, iso
 
@@ -359,11 +359,12 @@ def cmd_plan(args) -> int:
     if not args.verify_only:
         for key in keys:
             record = ledger.load(key)
-            if not record or record.size < 1024**3 or not record.ok_count:
+            if not record or record.size < 1024**3:
                 continue
             hosts = [h for h in config.enabled_hosts() if not args.host or args.host == h]
-            if any(can_upload(record.copy_for(h, n)) for h, n in record.slots(hosts)):
-                isolated[key] = [h for h in hosts if due_keys([record], host=h, enabled=hosts)]
+            # A routine check can turn into a full upload after a 404.
+            # Reserve an independent budget before discovering the loss.
+            isolated[key] = [h for h in hosts if due_keys([record], host=h, enabled=hosts)]
     batches = []
     for batch in plan_batches(keys, args.batch_size or config.batch_size, isolated=isolated):
         targets = isolated.get(batch[0], [])

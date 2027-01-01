@@ -51,6 +51,29 @@ class LargeJobs(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Stale batch"):
             ledger.merge_changes(root / "incoming")
 
+    def test_healthy_large_patrol_reserves_time_for_unexpected_repairs(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        ledger = Ledger(root / "data", Config({}).policy)
+        for key, gib in (("f_first", 60), ("f_second", 45)):
+            copies = [Copy("buzzheavier", str(i), slot=i, status=OK,
+                           next_check="2999-01-01T00:00:00Z") for i in (1, 2)]
+            copies += [Copy(host, host, status=PRESENT) for host in ("zerofs", "vikingfile")]
+            r = FileRecord(key, "big", gib * 1024**3, copies=copies, sample_hash="known")
+            ledger.save(r)
+            self.assertFalse(ledger.load(key).needs_repair)
+        for folder, flags, count in (("all", [], 4), ("one", ["--host", "zerofs"], 2),
+                                     ("verify", ["--verify-only"], 1)):
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["--config", str(root / "default.yml"), "--data-dir",
+                                       str(ledger.root), "plan", "--batches-dir", str(root / folder),
+                                       *flags]), 0)
+            jobs = [json.loads(p.read_text()) for p in (root / folder).glob("*.json")]
+            self.assertEqual(len(jobs), count)
+            if folder != "verify":
+                self.assertTrue(all(len(job["keys"]) == 1 for job in jobs))
+            if folder == "all":
+                self.assertCountEqual([job["target"] for job in jobs], ["zerofs", "vikingfile"] * 2)
+
     def test_oversized_put_uses_ordered_subranges(self):
         source = HttpSource(None, "url", 120, workers=3)
         source.window = 10

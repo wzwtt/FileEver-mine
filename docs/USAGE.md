@@ -291,8 +291,9 @@ sessions are ignored. SHA-256 integrity checks remain enabled.
   via HTTP Range from the source and streamed into the target's upload API.
   No whole-file download, ever.
 - **Local upload** sends the file once to one readable provider.
-- **Actions time**: when a file of 1 GiB or more has a verified source and
-  pending uploads, separate jobs handle its due hosts concurrently. Each job
+- **Actions time**: in normal syncs each file of 1 GiB or more gets
+  separate jobs for its due hosts, even for routine checks that may uncover
+  a missing copy. Verification-only batches never upload and can share a runner. Each job
   owns only the assigned host's slots. Completed uploads survive a sibling
   job failure. The batch stops starting new parts after 315 minutes, with a
   hard timeout at 325 minutes. Fresh runners restart unfinished transfers.
