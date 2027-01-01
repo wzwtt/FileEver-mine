@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2027-01-01T13:55:46Z",
+  "updated_at": "2027-01-01T14:33:32Z",
   "file_count": 10,
   "files": [
     {
@@ -224,32 +224,32 @@
       "third_due": {
         "buzzheavier": "2027-01-02T15:33:56Z"
       },
-      "ok_count": 2,
+      "ok_count": 1,
       "complete": false,
       "replica_policy": {
         "buzzheavier": "read_write",
         "zerofs": "write_only",
         "vikingfile": "write_only"
       },
-      "updated_at": "2027-01-01T13:55:30Z",
+      "updated_at": "2027-01-01T14:33:32Z",
       "copies": [
         {
           "host": "buzzheavier",
           "slot": 1,
           "status": "ok",
-          "next_check": "2027-01-02T13:55:28Z"
+          "next_check": "2027-01-02T14:15:29Z"
         },
         {
           "host": "zerofs",
           "slot": 1,
           "status": "repair_failed",
-          "next_check": "2027-01-01T16:33:44Z"
+          "next_check": "2027-01-01T18:33:17Z"
         },
         {
           "host": "buzzheavier",
           "slot": 2,
-          "status": "ok",
-          "next_check": "2027-01-02T13:55:30Z"
+          "status": "unknown",
+          "next_check": "2027-01-01T17:57:15Z"
         },
         {
           "host": "vikingfile",
@@ -315,25 +315,31 @@
         "zerofs": "write_only",
         "vikingfile": "write_only"
       },
-      "updated_at": "2027-01-01T13:55:46Z",
+      "updated_at": "2027-01-01T14:33:32Z",
       "copies": [
         {
           "host": "buzzheavier",
           "slot": 1,
           "status": "ok",
-          "next_check": "2027-01-02T13:55:46Z"
+          "next_check": "2027-01-02T14:00:21Z"
         },
         {
           "host": "zerofs",
           "slot": 1,
           "status": "repair_failed",
-          "next_check": "2027-01-01T17:54:37Z"
+          "next_check": "2027-01-01T18:32:20Z"
         },
         {
           "host": "vikingfile",
           "slot": 1,
           "status": "repair_failed",
-          "next_check": "2027-01-01T17:43:55Z"
+          "next_check": "2027-01-01T18:00:11Z"
+        },
+        {
+          "host": "buzzheavier",
+          "slot": 2,
+          "status": "repair_failed",
+          "next_check": "2027-01-01T18:03:24Z"
         }
       ]
     },
