@@ -146,6 +146,24 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(r.ok_count, 2)
         self.assertNotIn("private", str(r.to_dict()))
 
+    def test_scheduled_expired_part_restarts_once_in_fresh_region(self):
+        from fileever.errors import PartSessionGone
+        self.adapter.cfg = {"bucket_code": "e3"}
+        calls = []
+        def upload(source, name, size, **kw):
+            calls.append((self.adapter.cfg["bucket_code"], kw["cursor"]))
+            if len(calls) == 1:
+                kw["progress_cb"]("start", 8, 364)
+                kw["on_progress"]({"upload_id": "private"})
+                raise PartSessionGone("ZeroFS part 10 rejected (HTTP 404)")
+            return self.upload(source, name, size)
+        self.adapter.upload.side_effect = upload
+        with patch.dict(os.environ, FILEEVER_ZEROFS_FAILOVER="1"):
+            r = self.sync(Z)
+        self.assertEqual(calls, [("e3", None), ("e4", None)])
+        self.assertEqual(r.copy_for(Z).status, PRESENT)
+        self.assertNotIn("private", str(r.to_dict()))
+
     def test_rejected_upload_session_retains_part_and_http_code(self):
         from fileever.errors import SessionExpired
         def reject(*args, **kw):

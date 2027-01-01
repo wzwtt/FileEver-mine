@@ -113,6 +113,7 @@ jobs:
     env:
       BUZZHEAVIER_ACCOUNT_ID: ${{ secrets.BUZZHEAVIER_ACCOUNT_ID }}
       VIKINGFILE_USER: ${{ secrets.VIKINGFILE_USER }}
+      FILEEVER_ZEROFS_FAILOVER: ${{ github.event_name == 'schedule' && '1' || '0' }}
       ZEROOFS_BUCKET_CODE: ${{ inputs.zerofs_region || 'e3' }}
       FILEEVER_PROXY: ${{ secrets.FILEEVER_PROXY }}
     steps:

@@ -309,6 +309,9 @@ sessions are ignored. SHA-256 integrity checks remain enabled.
   Manual dispatch with `retry_failed` bypasses that delay only for failed
   uploads without a file ID or pending replacement. Verification-only runs
   never upload. Scheduled ZeroFS uploads use e3 (US East) by default.
+  Scheduled repairs can restart once in e4 (US West) after e3 rejects
+  a multipart session with 404/410, within the same job and retry budget.
+  This restarts from byte zero. Manual region choices remain pinned.
   A transient part PUT 404 can be retried twice within the same session.
   A published file returning 404 is still marked missing immediately.
   VikingFile retries completion twice on HTTP 500/502/503/504 using the

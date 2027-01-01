@@ -44,3 +44,7 @@ class SessionExpired(UploadError):
     session location, expired presigned URLs). The service clears the stored
     part cursor so the next run starts the transfer from scratch.
     """
+
+
+class PartSessionGone(SessionExpired):
+    """Multipart storage explicitly rejected a part with 404 or 410."""

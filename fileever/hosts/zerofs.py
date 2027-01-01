@@ -5,7 +5,7 @@ import time
 
 import httpx
 
-from ..errors import Challenge, SessionExpired, Transient, UploadError
+from ..errors import Challenge, PartSessionGone, SessionExpired, Transient, UploadError
 from ..http import make_client
 from ..util import parallel_map
 from .base import HostAdapter, Source, UploadResult, snapshot_state
@@ -205,7 +205,8 @@ class ZeroFSAdapter(HostAdapter):
                             and "NoSuchUpload" not in part.text[:1024]):
                         raise Transient(f"ZeroFS part {part_number} HTTP 404")
                     if part.status_code in (401, 403, 404, 410):
-                        raise SessionExpired(
+                        error = PartSessionGone if part.status_code in (404, 410) else SessionExpired
+                        raise error(
                             f"ZeroFS part {part_number} rejected (HTTP {part.status_code})"
                         )
                     if part.status_code in (408, 429) or part.status_code >= 500:

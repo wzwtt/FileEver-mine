@@ -16,7 +16,7 @@ import httpx
 from . import progress
 from .browser import BrowserMinter, DirectLink
 from .config import Config
-from .errors import Challenge, NotFound, SessionExpired, Transient, UploadError
+from .errors import Challenge, NotFound, PartSessionGone, SessionExpired, Transient, UploadError
 from .hosts import HttpSource, LocalSource, get_adapter
 from .http import make_client, probe_range, sample_windows_from_http
 from .ledger import Ledger
@@ -473,16 +473,25 @@ class FileEverService:
             record.upsert_copy(copy)
             self._parts = (0, 0)
             try:
+                adapter = get_adapter(host, self.config)
                 for attempt in range(2):
                     source = HttpSource(self.client, source_link.url, record.size, source_link.headers,
                                         workers=self.config.upload_workers)
                     try:
-                        result = self._do_upload(record, copy, get_adapter(host, self.config), source, record.size)
+                        result = self._do_upload(record, copy, adapter, source, record.size)
                         break
-                    except (Challenge, Transient, NotFound, UploadError, httpx.TransportError):
+                    except (Challenge, Transient, NotFound, UploadError, httpx.TransportError) as exc:
                         done, total = self._parts
-                        if (attempt or not copy.part_cursor or done >= total or
-                                (self.deadline and time.monotonic() >= self.deadline)):
+                        if attempt or done >= total or (self.deadline and time.monotonic() >= self.deadline):
+                            raise
+                        if (host == "zerofs" and isinstance(exc, PartSessionGone)
+                                and os.getenv("FILEEVER_ZEROFS_FAILOVER") == "1"
+                                and adapter.cfg.get("bucket_code") == "e3"):
+                            # _do_upload cleared the rejected session. Never mix regions' ETags.
+                            adapter.cfg = {**adapter.cfg, "bucket_code": "e4"}
+                            print("::warning::ZeroFS multipart session gone, restarting once in e4",
+                                  file=sys.stderr, flush=True)
+                        elif not copy.part_cursor:
                             raise
                         # Refresh the signed source URL on the browser's owner thread.
                         self._link_cache.pop((candidate.host, candidate.id), None)
