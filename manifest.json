@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "updated_at": "2027-01-01T10:31:43Z",
-  "file_count": 9,
+  "updated_at": "2027-01-01T12:22:44Z",
+  "file_count": 10,
   "files": [
     {
       "key": "f_04d5ce7c1502c70f",
@@ -299,6 +299,29 @@
           "slot": 2,
           "status": "ok",
           "next_check": "2027-01-02T01:45:02Z"
+        }
+      ]
+    },
+    {
+      "key": "f_c346218939f0745e",
+      "name": "20261201骑行曹村绿道.tar.gpg",
+      "size": 75800782282,
+      "quorum": 2,
+      "third_due": {},
+      "ok_count": 1,
+      "complete": false,
+      "replica_policy": {
+        "buzzheavier": "read_write",
+        "zerofs": "write_only",
+        "vikingfile": "write_only"
+      },
+      "updated_at": "2027-01-01T12:22:44Z",
+      "copies": [
+        {
+          "host": "buzzheavier",
+          "slot": 1,
+          "status": "ok",
+          "next_check": "2027-01-02T12:20:53Z"
         }
       ]
     },

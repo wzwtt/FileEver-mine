@@ -1,0 +1,37 @@
+{
+  "key": "f_c346218939f0745e",
+  "name": "20261201骑行曹村绿道.tar.gpg",
+  "size": 75800782282,
+  "sha256": "c346218939f0745e285c55be6dd63d4821d93fb28e5bb7c3e5930628218a3599",
+  "sample_hash": "a7e1fa6678043405f811d048b87c7c237b070d26ffa34462857c2c747b877200",
+  "quorum": 2,
+  "replica_policy": {
+    "buzzheavier": "read_write",
+    "zerofs": "write_only",
+    "vikingfile": "write_only"
+  },
+  "third_due": {},
+  "created_at": "2027-01-01T12:22:44Z",
+  "updated_at": "2027-01-01T12:22:44Z",
+  "notes": "",
+  "copies": [
+    {
+      "host": "buzzheavier",
+      "slot": 1,
+      "id": "p0zna2mhyvsf",
+      "url": "https://buzzheavier.com/p0zna2mhyvsf",
+      "read_mode": "browser",
+      "status": "ok",
+      "size": 75800782282,
+      "last_checked": "2027-01-01T12:20:28Z",
+      "last_ok": "2027-01-01T12:20:53Z",
+      "next_check": "2027-01-02T12:20:53Z",
+      "next_refresh": null,
+      "error": null,
+      "fingerprint": "browser:chrome",
+      "missing_hits": 0,
+      "pending_id": null,
+      "pending_hits": 0
+    }
+  ]
+}
