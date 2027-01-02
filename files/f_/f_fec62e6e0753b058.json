@@ -14,7 +14,7 @@
     "buzzheavier": "2027-01-04T01:07:32Z"
   },
   "created_at": "2026-12-31T08:22:44Z",
-  "updated_at": "2027-01-02T08:33:35Z",
+  "updated_at": "2027-01-02T13:14:20Z",
   "notes": "",
   "copies": [
     {
@@ -61,9 +61,9 @@
       "read_mode": "browser",
       "status": "present",
       "size": 44695931435,
-      "last_checked": "2027-01-01T09:21:28Z",
+      "last_checked": "2027-01-02T13:14:18Z",
       "last_ok": null,
-      "next_check": "2027-01-02T09:21:28Z",
+      "next_check": "2027-01-03T13:14:19Z",
       "next_refresh": null,
       "error": null,
       "fingerprint": null,
