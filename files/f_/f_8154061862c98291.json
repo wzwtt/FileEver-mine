@@ -14,7 +14,7 @@
     "buzzheavier": "2027-01-03T19:23:01Z"
   },
   "created_at": "2026-12-31T08:04:57Z",
-  "updated_at": "2027-01-01T14:54:18Z",
+  "updated_at": "2027-01-02T01:36:25Z",
   "notes": "",
   "copies": [
     {
@@ -77,13 +77,13 @@
       "id": "ym04lc335zho",
       "url": "https://buzzheavier.com/ym04lc335zho",
       "read_mode": "browser",
-      "status": "ok",
+      "status": "unknown",
       "size": 41715258569,
-      "last_checked": "2026-12-31T19:21:51Z",
+      "last_checked": "2027-01-01T20:19:38Z",
       "last_ok": "2026-12-31T19:23:01Z",
-      "next_check": "2027-01-01T19:23:01Z",
+      "next_check": "2027-01-02T00:21:13Z",
       "next_refresh": null,
-      "error": null,
+      "error": "verification unavailable (Challenge)",
       "fingerprint": "browser:chrome",
       "missing_hits": 0,
       "pending_id": null,
