@@ -4,7 +4,7 @@
   "size": 48761560246,
   "sha256": "9497176c2e7bf7aa63759520d019bf12f11fd31834569be3ef216f48055cde65",
   "sample_hash": "1eaf96e8ada968c326e6657daa3f6a385dbaa2f3d94ce156b5049cd1f5e08e56",
-  "quorum": 2,
+  "quorum": 3,
   "replica_policy": {
     "buzzheavier": "read_write",
     "zerofs": "write_only",
@@ -14,7 +14,7 @@
     "buzzheavier": "2027-01-02T15:33:56Z"
   },
   "created_at": "2026-12-30T03:10:47Z",
-  "updated_at": "2027-01-02T08:33:35Z",
+  "updated_at": "2027-01-02T18:29:27Z",
   "notes": "",
   "copies": [
     {
@@ -25,12 +25,12 @@
       "read_mode": "browser",
       "status": "ok",
       "size": 48761560246,
-      "last_checked": "2027-01-01T14:15:26Z",
-      "last_ok": "2027-01-01T14:15:29Z",
-      "next_check": "2027-01-02T14:15:29Z",
+      "last_checked": "2027-01-02T18:29:18Z",
+      "last_ok": "2027-01-02T18:29:27Z",
+      "next_check": "2027-01-03T18:29:27Z",
       "next_refresh": null,
       "error": null,
-      "fingerprint": "curl_cffi:chrome",
+      "fingerprint": "browser:chrome",
       "missing_hits": 0,
       "pending_id": null,
       "pending_hits": 0
