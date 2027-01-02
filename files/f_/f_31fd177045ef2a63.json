@@ -14,7 +14,7 @@
     "buzzheavier": "2026-12-31T00:16:10Z"
   },
   "created_at": "2026-12-27T14:27:13Z",
-  "updated_at": "2027-01-02T13:06:50Z",
+  "updated_at": "2027-01-02T13:14:23Z",
   "notes": "",
   "copies": [
     {
@@ -59,15 +59,15 @@
       "id": "eFGebe7",
       "url": "https://zerofs.link/f/eFGebe7/",
       "read_mode": "browser",
-      "status": "present",
+      "status": "missing",
       "size": 17322785886,
-      "last_checked": "2027-01-01T07:02:07Z",
+      "last_checked": "2027-01-02T13:14:22Z",
       "last_ok": null,
-      "next_check": "2027-01-02T07:02:08Z",
+      "next_check": "2027-01-02T13:14:23Z",
       "next_refresh": null,
-      "error": null,
+      "error": "HTTP 404 confirmed",
       "fingerprint": null,
-      "missing_hits": 0,
+      "missing_hits": 1,
       "pending_id": null,
       "pending_hits": 0
     },
