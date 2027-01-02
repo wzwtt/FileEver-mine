@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2027-01-02T13:09:57Z",
+  "updated_at": "2027-01-02T13:11:32Z",
   "file_count": 10,
   "files": [
     {
@@ -360,13 +360,13 @@
         "zerofs": "write_only",
         "vikingfile": "write_only"
       },
-      "updated_at": "2027-01-02T13:09:57Z",
+      "updated_at": "2027-01-02T13:11:32Z",
       "copies": [
         {
           "host": "buzzheavier",
           "slot": 1,
           "status": "unknown",
-          "next_check": "2027-01-02T13:09:57Z"
+          "next_check": "2027-01-02T17:09:58Z"
         },
         {
           "host": "buzzheavier",
