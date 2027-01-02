@@ -50,17 +50,21 @@ class Ledger:
             path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             atomic_write_json(path, state)
 
+    @staticmethod
+    def normalize_retry(copy):
+        # Older jobs deferred transient failures for a full day. Respect
+        # earlier retries, including the immediate second check for a 410.
+        if (copy.last_checked and copy.next_check and not copy.missing_hits and
+                (copy.status == UNKNOWN or (copy.status == REPAIR_FAILED and not copy.id))):
+            retry = parse_iso(copy.last_checked) + timedelta(hours=4)
+            if parse_iso(copy.next_check) > retry:
+                copy.next_check = iso(retry)
+
     def _decode(self, data):
         record = FileRecord.from_dict(data)
         record.configure(self.policy)
         for copy in record.copies:
-            # Older jobs deferred transient failures for a full day. Respect
-            # earlier retries, including the immediate second check for a 410.
-            if (copy.last_checked and copy.next_check and not copy.missing_hits and
-                    (copy.status == UNKNOWN or (copy.status == REPAIR_FAILED and not copy.id))):
-                retry = parse_iso(copy.last_checked) + timedelta(hours=4)
-                if parse_iso(copy.next_check) > retry:
-                    copy.next_check = iso(retry)
+            self.normalize_retry(copy)
             copy.part_cursor = read_json(self.cursor_path(record, copy))
         return record
 
@@ -81,6 +85,8 @@ class Ledger:
 
     def save(self, record: FileRecord, changes_dir: str | Path | None = None) -> Path:
         record.configure(self.policy)
+        for copy in record.copies:
+            self.normalize_retry(copy)
         record.updated_at = iso()
         path = self.path_for(record.key)
         payload = record.to_dict()

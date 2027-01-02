@@ -106,6 +106,8 @@ class Publisher:
         self.expected = projection(record, host)
 
     def __call__(self, record):
+        for copy in record.copies:
+            Ledger.normalize_retry(copy)
         new = projection(record, self.host)
         if new == self.expected:
             return

@@ -11,7 +11,7 @@ from fileever.ci import Publisher, gaps, git, merge_owned, plan, projection, wor
 from fileever.cli import report_health
 from fileever.config import Config
 from fileever.ledger import Ledger
-from fileever.models import Copy, FileRecord, OK, PRESENT, REPAIR_FAILED, MISSING
+from fileever.models import Copy, FileRecord, OK, PRESENT, REPAIR_FAILED, MISSING, UNKNOWN
 from fileever.util import iso, utcnow
 
 BH, Z, V = "buzzheavier", "zerofs", "vikingfile"
@@ -102,6 +102,17 @@ class PlannerTests(unittest.TestCase):
             first.upsert_copy(Copy(Z, "z1", status=PRESENT))
             second.upsert_copy(Copy(V, "v1", status=PRESENT))
             with chdir("one"):
+                # Each read caps old 24h unknown retries to four hours.
+                # Consecutive writes by one owner must compare equal after reload.
+                target = first.copy_for(Z)
+                target.status = UNKNOWN
+                target.last_checked = iso()
+                target.next_check = FUTURE
+                one(first)
+                target.last_checked = iso(utcnow() + timedelta(seconds=10))
+                target.next_check = FUTURE
+                one(first)
+                target.status = PRESENT
                 one(first)
             with chdir("two"):
                 two(second)
