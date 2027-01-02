@@ -14,7 +14,7 @@
     "buzzheavier": "2026-12-30T12:58:33Z"
   },
   "created_at": "2026-12-27T10:48:02Z",
-  "updated_at": "2027-01-02T12:59:50Z",
+  "updated_at": "2027-01-02T13:07:59Z",
   "notes": "",
   "copies": [
     {
@@ -25,11 +25,11 @@
       "read_mode": "browser",
       "status": "unknown",
       "size": 16640,
-      "last_checked": "2027-01-02T12:58:28Z",
+      "last_checked": "2027-01-02T13:06:15Z",
       "last_ok": "2027-01-01T10:34:44Z",
-      "next_check": "2027-01-03T12:58:28Z",
+      "next_check": "2027-01-02T17:06:15Z",
       "next_refresh": null,
-      "error": "verification unavailable (TimeoutError)",
+      "error": "verification unavailable (Challenge)",
       "fingerprint": "browser:chrome",
       "missing_hits": 0,
       "pending_id": null,
