@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2027-01-02T01:38:08Z",
+  "updated_at": "2027-01-02T06:57:57Z",
   "file_count": 10,
   "files": [
     {
@@ -18,7 +18,7 @@
         "zerofs": "write_only",
         "vikingfile": "write_only"
       },
-      "updated_at": "2027-01-01T12:35:31Z",
+      "updated_at": "2027-01-02T06:57:57Z",
       "copies": [
         {
           "host": "buzzheavier",
@@ -36,13 +36,13 @@
           "host": "vikingfile",
           "slot": 1,
           "status": "present",
-          "next_check": "2027-01-01T23:15:58Z"
+          "next_check": "2027-01-03T01:39:03Z"
         },
         {
           "host": "buzzheavier",
           "slot": 2,
           "status": "ok",
-          "next_check": "2027-01-01T23:16:37Z"
+          "next_check": "2027-01-03T01:39:31Z"
         }
       ]
     },
@@ -61,19 +61,19 @@
         "zerofs": "write_only",
         "vikingfile": "write_only"
       },
-      "updated_at": "2027-01-01T04:33:13Z",
+      "updated_at": "2027-01-02T06:57:57Z",
       "copies": [
         {
           "host": "buzzheavier",
           "slot": 1,
           "status": "ok",
-          "next_check": "2027-01-01T23:17:52Z"
+          "next_check": "2027-01-03T01:39:23Z"
         },
         {
           "host": "zerofs",
           "slot": 1,
           "status": "present",
-          "next_check": "2027-01-02T01:36:02Z"
+          "next_check": "2027-01-03T01:39:01Z"
         },
         {
           "host": "vikingfile",
@@ -85,7 +85,7 @@
           "host": "buzzheavier",
           "slot": 2,
           "status": "ok",
-          "next_check": "2027-01-02T01:18:50Z"
+          "next_check": "2027-01-03T01:39:26Z"
         }
       ]
     },
@@ -182,13 +182,13 @@
         "buzzheavier": "2027-01-03T19:23:01Z"
       },
       "ok_count": 2,
-      "complete": true,
+      "complete": false,
       "replica_policy": {
         "buzzheavier": "read_write",
         "zerofs": "write_only",
         "vikingfile": "write_only"
       },
-      "updated_at": "2027-01-02T01:38:08Z",
+      "updated_at": "2027-01-02T06:57:57Z",
       "copies": [
         {
           "host": "buzzheavier",
@@ -199,14 +199,14 @@
         {
           "host": "zerofs",
           "slot": 1,
-          "status": "present",
-          "next_check": "2027-01-02T01:15:31Z"
+          "status": "repair_failed",
+          "next_check": "2027-01-02T06:32:27Z"
         },
         {
           "host": "vikingfile",
           "slot": 1,
           "status": "present",
-          "next_check": "2027-01-02T01:14:05Z"
+          "next_check": "2027-01-03T01:39:15Z"
         },
         {
           "host": "buzzheavier",
@@ -231,7 +231,7 @@
         "zerofs": "write_only",
         "vikingfile": "write_only"
       },
-      "updated_at": "2027-01-01T14:33:47Z",
+      "updated_at": "2027-01-02T06:57:57Z",
       "copies": [
         {
           "host": "buzzheavier",
@@ -243,13 +243,13 @@
           "host": "zerofs",
           "slot": 1,
           "status": "repair_failed",
-          "next_check": "2027-01-01T18:33:17Z"
+          "next_check": "2027-01-02T06:31:54Z"
         },
         {
           "host": "buzzheavier",
           "slot": 2,
           "status": "ok",
-          "next_check": "2027-01-02T14:33:47Z"
+          "next_check": "2027-01-03T02:02:33Z"
         },
         {
           "host": "vikingfile",
@@ -267,20 +267,20 @@
       "third_due": {
         "buzzheavier": "2027-01-04T01:45:02Z"
       },
-      "ok_count": 2,
-      "complete": true,
+      "ok_count": 1,
+      "complete": false,
       "replica_policy": {
         "buzzheavier": "read_write",
         "zerofs": "write_only",
         "vikingfile": "write_only"
       },
-      "updated_at": "2027-01-01T04:33:13Z",
+      "updated_at": "2027-01-02T06:57:57Z",
       "copies": [
         {
           "host": "buzzheavier",
           "slot": 1,
-          "status": "ok",
-          "next_check": "2027-01-01T23:17:41Z"
+          "status": "unknown",
+          "next_check": "2027-01-02T05:39:00Z"
         },
         {
           "host": "zerofs",
@@ -315,7 +315,7 @@
         "zerofs": "write_only",
         "vikingfile": "write_only"
       },
-      "updated_at": "2027-01-02T01:36:25Z",
+      "updated_at": "2027-01-02T06:57:57Z",
       "copies": [
         {
           "host": "buzzheavier",
@@ -327,13 +327,13 @@
           "host": "zerofs",
           "slot": 1,
           "status": "repair_failed",
-          "next_check": "2027-01-01T18:32:20Z"
+          "next_check": "2027-01-02T06:33:12Z"
         },
         {
           "host": "vikingfile",
           "slot": 1,
           "status": "repair_failed",
-          "next_check": "2027-01-01T18:00:11Z"
+          "next_check": "2027-01-02T10:57:38Z"
         },
         {
           "host": "buzzheavier",
@@ -400,26 +400,26 @@
       "third_due": {
         "buzzheavier": "2027-01-04T01:07:32Z"
       },
-      "ok_count": 2,
-      "complete": true,
+      "ok_count": 0,
+      "complete": false,
       "replica_policy": {
         "buzzheavier": "read_write",
         "zerofs": "write_only",
         "vikingfile": "write_only"
       },
-      "updated_at": "2027-01-01T09:21:59Z",
+      "updated_at": "2027-01-02T06:57:57Z",
       "copies": [
         {
           "host": "buzzheavier",
           "slot": 1,
-          "status": "ok",
-          "next_check": "2027-01-02T05:54:02Z"
+          "status": "unknown",
+          "next_check": "2027-01-02T05:42:53Z"
         },
         {
           "host": "zerofs",
           "slot": 1,
-          "status": "present",
-          "next_check": "2027-01-02T01:18:58Z"
+          "status": "missing",
+          "next_check": "2027-01-02T01:39:28Z"
         },
         {
           "host": "vikingfile",
@@ -430,8 +430,8 @@
         {
           "host": "buzzheavier",
           "slot": 2,
-          "status": "ok",
-          "next_check": "2027-01-02T09:21:59Z"
+          "status": "unknown",
+          "next_check": "2027-01-02T05:39:28Z"
         }
       ]
     }
