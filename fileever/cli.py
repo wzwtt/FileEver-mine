@@ -176,7 +176,7 @@ def cmd_check(args) -> int:
             results.append({"key": record.key, "host": copy.host, "slot": copy.slot,
                             "id": copy.id, "status": copy.status, "error": copy.error})
     ledger.rebuild_manifest()
-    label = "kept_alive" if args.command == "keepalive" else "checked"
+    label = "checked"  # Listing checks cannot establish retention.
     _print({label: len(results), "results": results} if args.json else f"{label} {len(results)} copies", args.json)
     return 0
 
@@ -271,14 +271,30 @@ def health_row(record):
             "refresh_pending": [c.label for c in record.copies if c.pending_id or (c.status == OK and c.error)]}
 
 
-def report_health(records):
+def report_health(records, *, strict=True):
     degraded = [r for r in records if r.needs_repair]
     below = sum(r.ok_count < r.quorum for r in records)
     critical = sum(r.ok_count == 0 for r in records)
     summary = (f"{len(records)} files, {below} below quorum, {len(degraded)} incomplete, "
                f"{critical} with no verified copy")
-    print(("::error::" if degraded else "") + summary)
+    failed = bool(critical or (strict and degraded))
+    print(("::error::" if failed else "::warning::" if degraded else "") + summary)
+    for r in degraded:
+        if r.ok_count <= 1:
+            level = "error" if not r.ok_count else "warning"
+            print(f"::{level}::{r.key} has {r.ok_count} verified readable copies")
     alerts = []
+    if degraded:
+        alerts.extend(["| Record | Readable | Unconfirmed slots |", "|---|---|---|"])
+        for r in degraded[:100]:
+            slots = []
+            for host, slot in r.slots(r.policy):
+                c = r.copy_for(host, slot)
+                expected = OK if r.policy[host] == "read_write" else PRESENT
+                if not c or not c.id or c.status != expected:
+                    slots.append(f"{host}#{slot} ({c.status if c else 'absent'})")
+            alerts.append(f"| {r.key} | {r.ok_count}/{r.quorum} | {', '.join(slots)} |")
+        alerts.append("")
     for r in degraded:
         if not r.needs_manual_recovery:
             continue
@@ -302,7 +318,7 @@ def report_health(records):
                 print("\n".join(alerts), file=output)
             for row in rows[:100]:
                 print("    " + json.dumps(row), file=output)
-    return 1 if degraded else 0
+    return 1 if failed else 0
 
 
 def cmd_recheck(args):

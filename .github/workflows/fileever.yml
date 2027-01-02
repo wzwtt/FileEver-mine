@@ -36,126 +36,70 @@ env:
 permissions:
   contents: write
 
-concurrency:
-  group: fileever-sync
-  cancel-in-progress: false
-
 jobs:
   plan:
-    name: Plan due batches
     runs-on: ubuntu-latest
     outputs:
-      batches: ${{ steps.plan.outputs.batches }}
+      jobs: ${{ steps.plan.outputs.jobs }}
     steps:
       - uses: actions/checkout@v6
-
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           cache: 'pip'
-
-      - name: Install dependencies
+      - run: pip install -r requirements.txt
+      - name: Load ledger
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-
-      - name: Prepare data worktree
-        run: |
-          if git ls-remote --exit-code --heads origin data >/dev/null 2>&1; then
+          if git ls-remote --exit-code --heads origin data >/dev/null; then
             git fetch --depth=1 origin data
             git worktree add --detach ../fileever-data FETCH_HEAD
           else
-            echo "::warning::No 'data' branch yet. Run the bootstrap command in README.md."
             mkdir -p ../fileever-data/files
           fi
-
-      - name: Build batches
-        id: plan
-        env:
-          LIMIT: ${{ github.event.inputs.limit || '200' }}
-          VERIFY_ONLY: ${{ inputs.verify_only && 'true' || 'false' }}
-          HOST: ${{ github.event.inputs.host || '' }}
-        shell: bash
-        run: |
-          flags=()
-          if [[ "$VERIFY_ONLY" == true ]]; then flags+=(--verify-only); fi
-          RESULT=$(python -m fileever --data-dir ../fileever-data plan \
-            --limit "$LIMIT" --host "$HOST" "${flags[@]}" --batches-dir batches)
-          echo "$RESULT"
-          echo "batches=$(echo "$RESULT" | python -c 'import sys,json; print(json.dumps(json.load(sys.stdin)["indices"]))')" >> "$GITHUB_OUTPUT"
-
-      - name: Report health when idle
-        if: steps.plan.outputs.batches == '[]'
+      - id: plan
         env:
           HOST: ${{ inputs.host || '' }}
-          FILEEVER_PROXY: ${{ secrets.FILEEVER_PROXY }}
-          FILEEVER_BATCH_SECONDS: '600'
-        run: bash .github/recheck.sh
-
-      - name: Upload batch files
-        if: steps.plan.outputs.batches != '[]'
-        uses: actions/upload-artifact@v7
-        with:
-          name: batches
-          path: batches/
-          retention-days: 1
+          VERIFY_ONLY: ${{ inputs.verify_only && 'true' || 'false' }}
+          LIMIT: ${{ inputs.limit || '200' }}
+        run: python -m fileever.ci plan ../fileever-data
 
   run:
-    name: Batch ${{ matrix.batch }}
+    name: ${{ matrix.host }} / ${{ matrix.key }} / ${{ matrix.mode }}
     needs: plan
-    if: needs.plan.outputs.batches != '[]' && needs.plan.outputs.batches != ''
+    if: needs.plan.outputs.jobs != '[]' && needs.plan.outputs.jobs != ''
     runs-on: ubuntu-latest
     timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
-        batch: ${{ fromJson(needs.plan.outputs.batches) }}
+        include: ${{ fromJson(needs.plan.outputs.jobs) }}
+    concurrency:
+      group: fileever-${{ matrix.host }}-${{ matrix.host == 'zerofs' && matrix.mode == 'sync' && 'upload' || matrix.key }}
+      cancel-in-progress: false
     env:
-      BUZZHEAVIER_ACCOUNT_ID: ${{ secrets.BUZZHEAVIER_ACCOUNT_ID }}
-      VIKINGFILE_USER: ${{ secrets.VIKINGFILE_USER }}
-      FILEEVER_ZEROFS_FAILOVER: ${{ github.event_name == 'schedule' && '1' || '0' }}
+      FILE_KEY: ${{ matrix.key }}
+      HOST: ${{ matrix.host }}
+      MODE: ${{ matrix.mode }}
       ZEROOFS_BUCKET_CODE: ${{ inputs.zerofs_region || 'e3' }}
-      FILEEVER_PROXY: ${{ secrets.FILEEVER_PROXY }}
     steps:
       - uses: actions/checkout@v6
-
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           cache: 'pip'
-
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          google-chrome --version || true
-
-      - name: Prepare data worktree
+      - run: pip install -r requirements.txt
+      - name: Load current ledger
         run: |
           git fetch --depth=1 origin data
           git worktree add --detach ../fileever-data FETCH_HEAD
-
-      - name: Download batch plan
-        uses: actions/download-artifact@v8
-        with:
-          name: batches
-          path: batches
-
       - name: Identify large transfer
         id: resume
         env:
-          BATCH: ${{ matrix.batch }}
           ENABLED: ${{ secrets.FILEEVER_RESUME_KEY != '' }}
+          SCOPE: ${{ matrix.cache }}
         run: |
-          if [[ "$ENABLED" == true ]]; then
-            python - <<'PY' >> "$GITHUB_OUTPUT"
-          import hashlib, json, os
-          with open(f"batches/batch-{int(os.environ['BATCH'])}.json") as f:
-              batch = json.load(f)
-          if batch.get("scope"):
-              identity = json.dumps([batch["keys"], batch["scope"]]).encode()
-              print("prefix=resume-v1-" + hashlib.sha256(identity).hexdigest() + "-")
-          PY
+          if [[ "$ENABLED" == true && -n "$SCOPE" ]]; then
+            echo "prefix=resume-v1-$SCOPE-" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/cache/restore@v5
@@ -165,24 +109,18 @@ jobs:
           key: ${{ steps.resume.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ${{ steps.resume.outputs.prefix }}
 
-      - name: Run batch
+      - name: Patrol and publish each replica
         env:
+          BUZZHEAVIER_ACCOUNT_ID: ${{ secrets.BUZZHEAVIER_ACCOUNT_ID }}
+          VIKINGFILE_USER: ${{ secrets.VIKINGFILE_USER }}
+          FILEEVER_PROXY: ${{ secrets.FILEEVER_PROXY }}
           FILEEVER_BATCH_SECONDS: '18900'
           FILEEVER_TRANSFER_WORKERS: '4'
           FILEEVER_RESUME_DIR: ${{ runner.temp }}/fileever-sealed
           FILEEVER_RESUME_KEY: ${{ steps.resume.outputs.prefix && secrets.FILEEVER_RESUME_KEY || '' }}
-          VERIFY_ONLY: ${{ inputs.verify_only && 'true' || 'false' }}
-          HOST: ${{ github.event.inputs.host || '' }}
-        shell: bash
         run: |
-          flags=()
-          if [[ "$VERIFY_ONLY" == true ]]; then flags+=(--verify-only); fi
           timeout --kill-after=30s 325m xvfb-run -a -s "-screen 0 1280x1024x24" \
-            python -m fileever --data-dir ../fileever-data sync \
-            --batch-file "batches/batch-${{ matrix.batch }}.json" \
-            --changes-dir changes \
-            --host "$HOST" "${flags[@]}" \
-            --json
+            python -m fileever.ci worker ../fileever-data
 
       - name: Check for encrypted checkpoints
         if: always() && steps.resume.outputs.prefix != ''
@@ -197,63 +135,24 @@ jobs:
           path: ${{ runner.temp }}/fileever-sealed
           key: ${{ steps.resume.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}
 
-      - name: Upload changed records
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: changes-${{ matrix.batch }}
-          path: changes/
-          if-no-files-found: ignore
-          retention-days: 1
-
-  commit:
-    name: Commit ledger
+  health:
+    name: Repository risk report
     needs: [plan, run]
-    if: always() && needs.plan.outputs.batches != '[]' && needs.plan.outputs.batches != ''
+    if: always() && needs.plan.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           cache: 'pip'
-
-      - name: Install dependencies
-        run: pip install -r requirements.txt
-
-      - name: Prepare data worktree
+      - run: pip install -r requirements.txt
+      - name: Report all gaps and fail on loss of verified sources
         run: |
-          git fetch --depth=1 origin data
-          git worktree add --detach ../fileever-data FETCH_HEAD
-
-      - name: Download changed records
-        uses: actions/download-artifact@v8
-        with:
-          pattern: changes-*
-          merge-multiple: true
-          path: incoming
-
-      - name: Merge changes
-        run: |
-          python -m fileever --data-dir ../fileever-data merge --changes-dir incoming
-
-      - name: Commit to data branch
-        run: |
-          cd ../fileever-data
-          git config user.name "fileever-bot"
-          git config user.email "fileever-bot@users.noreply.github.com"
-          git add files manifest.json
-          if git diff --cached --quiet; then
-            echo "No ledger changes."
+          if git ls-remote --exit-code --heads origin data >/dev/null; then
+            git fetch --depth=1 origin data
+            git worktree add --detach ../fileever-data FETCH_HEAD
+            python -m fileever.ci report ../fileever-data
           else
-            git commit -m "sync: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            git push origin HEAD:data
+            echo "::warning::No data branch"
           fi
-
-      - name: Report health after persisting changes
-        env:
-          HOST: ${{ inputs.host || '' }}
-          FILEEVER_PROXY: ${{ secrets.FILEEVER_PROXY }}
-          FILEEVER_BATCH_SECONDS: '600'
-        run: bash .github/recheck.sh

@@ -56,6 +56,7 @@ class FileEverService:
         self.client = make_client(config.timeout, config.proxy())
         self.browser = browser
         self.on_progress = on_progress
+        self.on_replica = None
         self._owns_browser = browser is None
         self._link_cache: dict[tuple[str, str], tuple[float, DirectLink]] = {}
         self._cursor_lock = threading.Lock()
@@ -252,6 +253,8 @@ class FileEverService:
         copy.fingerprint = None
         record.upsert_copy(copy)
         self.ledger.save(record, self.changes_dir)
+        if self.on_replica:
+            self.on_replica(record)
         if verify:
             if self.on_progress:
                 self.on_progress("verify", 0, 0)
@@ -534,6 +537,8 @@ class FileEverService:
                 self.ledger.save(record, self.changes_dir)
                 continue
             self._finish_upload(record, copy, result)
+            if self.on_replica:
+                self.on_replica(record)
         return record
 
     def recheck_unknown(self, records, host=None):
@@ -579,7 +584,7 @@ class FileEverService:
     # Batch sync
     # ------------------------------------------------------------------
 
-    def sync(self, keys: Iterable[str], host: str | None = None, *, verify_only: bool = False) -> list[FileRecord]:
+    def sync(self, keys: Iterable[str], host: str | None = None, *, verify_only: bool = False, patrol_only: bool = False) -> list[FileRecord]:
         changed: list[FileRecord] = []
         for key in keys:
             record = self.ledger.load(key)
@@ -608,7 +613,7 @@ class FileEverService:
                     # Confirm a new 410 with a fresh page before repairing in this run.
                     if copy.status == UNKNOWN and copy.missing_hits == 1:
                         self.check_copy(record, copy)
-            if targets and record.needs_repair and not verify_only:
+            if targets and record.needs_repair and not (verify_only or patrol_only):
                 self.repair_file(record, targets)
                 # The host filter restricts writes, not the verified sources
                 # available to this runner. Other jobs cannot share live URLs.

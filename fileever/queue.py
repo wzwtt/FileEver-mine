@@ -78,5 +78,5 @@ def due_keys(
             can_upload(record.copy_for(h, slot), now) for h, slot in record.slots(targets, now))
         terminal = terminal_loss(record)
         if checks or repair or terminal:
-            due.append((0 if terminal else 1, record.updated_at, record.key))
+            due.append((min(record.ok_count, 2), record.updated_at, record.key))
     return [key for _, _, key in sorted(due)]

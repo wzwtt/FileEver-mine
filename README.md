@@ -237,9 +237,17 @@ git push -u origin data
 git switch main
 ```
 
-Then enable the workflow. `plan` selects due files and writes `batches/batch-N.json`;
-`run` processes one batch per matrix job; `commit` merges the changed records back
-into the `data` branch. The workflow uses `xvfb-run`, system Chrome, and
+Each Actions worker owns one file on one provider. It publishes checks,
+new IDs and verification results directly to the `data` branch. Other jobs can
+continue during a slow upload. One readable seed gets priority over mirrors.
+Write-only uploads wait for two readable IDs and a later sync. ZeroFS is
+limited to one upload candidate per run. Two distinct files reporting lost
+multipart sessions within 24 hours pause uploads while listing checks continue.
+
+The repository report lists every gap. A missing verified source fails the run.
+A sync job fails for unresolved slots on its assigned provider. Other files'
+gaps remain visible as warnings. Use `python -m fileever status --health`
+for strict whole-ledger validation. The workflow uses `xvfb-run`, system Chrome, and
 `patchright`, matching the approach proven by
 [Buzzheavier-Keeper](https://github.com/wzwtt/Buzzheavier-Keeper).
 
@@ -255,10 +263,9 @@ Secrets (all optional for anonymous uploads):
 - **Turnstile is per file page on ZeroFS/VikingFile.** A browser session can be
   reused, but each file's download token is generated on its own page. Browser
   minting, not bandwidth, is the bottleneck for many small files.
-- For files of at least 1 GiB with pending uploads, Actions isolates each
-  due host in its own job. Jobs merge only their assigned host's slots.
-  A single transfer must still fit within one hosted job. A fresh runner
-  cannot reuse an expired or private upload session.
+- The `keepalive` alias performs the same checks as `check`. Accessing a
+  listing does not prove that the provider extended its retention period.
+  Upload checkpoints cannot restore an expired provider session.
 - **Host pages change.** The selectors in `browser.py` are the fragile part. If a
   host changes its download button, update that adapter.
 - **Public repository metadata.** The ledger stores file names and host ids. If

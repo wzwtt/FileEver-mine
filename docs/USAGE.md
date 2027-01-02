@@ -184,8 +184,12 @@ The key is unrelated to filenames, which remain public.
 ### Health reporting
 
 `python -m fileever status --health` returns 1 if any required link is unconfirmed.
-The sync workflow checks health after committing changes, including on idle
-runs. The summary omits filenames and signed download URLs. A degraded result can
+Each worker publishes its assigned provider's changes with fast-forward
+pushes, retrying concurrent unrelated updates. Same-provider conflicts stop
+the worker. An unresolved target fails its sync job. The global risk report
+warns on gaps and fails if any file has zero verified readable copies.
+With one readable ID, write-only transfers wait for a later sync after the
+second ID verifies. Each matrix is limited to 256 jobs. The summary omits filenames and signed download URLs. A degraded result can
 persist while a copy waits for its next check. HTTP 404 immediately marks the link missing. Scheduled sync rechecks an initial HTTP 410. Network or browser failures reset the confirmation count.
 If all readable sources are confirmed missing, sync rechecks the remaining
 listings. Actions persists the result before failing with an error and
@@ -298,16 +302,15 @@ sessions are ignored. SHA-256 integrity checks remain enabled.
   via HTTP Range from the source and streamed into the target's upload API.
   No whole-file download, ever.
 - **Local upload** sends the file once to one readable provider.
-- **Actions time**: in normal syncs each file of 1 GiB or more gets
-  separate jobs for its due hosts, even for routine checks that may uncover
-  a missing copy. Verification-only batches never upload and can share a runner. Each job
+- **Actions time**: each file gets independent jobs for its due hosts.
+  Verification-only jobs never upload. Each job
   owns only the assigned host's slots. Completed uploads survive a sibling
   job failure. The batch stops starting new parts after 315 minutes, with a
   hard timeout at 325 minutes. Fresh runners can restore encrypted checkpoints when configured.
   At 64 GiB, allow more than 3.47 MiB/s of end-to-end throughput per copy.
 - **Memory**: big VikingFile parts (1 GB) automatically switch to a single
   worker to stay within runner memory.
-- **Tuning**: CI requests six workers, capped at 512 MiB of concurrent part
+- **Tuning**: CI requests four workers, capped at 512 MiB of concurrent part
   payloads or one larger part. Buffer copies and browser memory are extra.
   Large source reads use independently retried ranges. A failed transfer can
   renew its source URL and retry up to twice within the job budget.
@@ -316,9 +319,10 @@ sessions are ignored. SHA-256 integrity checks remain enabled.
   Manual dispatch with `retry_failed` bypasses that delay only for failed
   uploads without a file ID or pending replacement. Verification-only runs
   never upload. Scheduled ZeroFS uploads use e3 (US East) by default.
-  Scheduled repairs can restart once in e4 (US West) after e3 rejects
-  a multipart session with 404/410, within the same job and retry budget.
-  This restarts from byte zero. Manual region choices remain pinned.
+  The scheduler permits one ZeroFS upload candidate per run. Two files with
+  multipart session losses within 24 hours pause uploads, including manual
+  retries. Listing checks continue during this window. A later sync can
+  try one file again. Automatic whole-file region restarts are disabled.
   A transient part PUT 404 can be retried twice within the same session.
   A published file returning 404 is still marked missing immediately.
   VikingFile retries completion twice on HTTP 500/502/503/504 using the
@@ -357,7 +361,7 @@ fileever [--config PATH] [--data-dir DIR] <command> ...
 | `adopt --host H --id ID` | register an existing host copy | `--name`, `--size`, `--repair`, `--json` |
 | `adopt-links --file F` | adopt many links from a text file | `--host` (for bare ids), `--repair`, `--limit` |
 | `check` | verify copies are readable | `--key`, `--host`, `--due`, `--limit` |
-| `keepalive` | same as check (activity ping) | same |
+| `keepalive` | alias for check, no guaranteed retention extension | same |
 | `repair` | fill missing links | `--key`, `--hosts`, `--limit` |
 | `sync` | checks + repairs for due files | `--key`, `--batch-file`, `--host`, `--limit` |
 | `status` | ledger overview | `--json` |
@@ -452,11 +456,7 @@ lists them. Explicit keys and batch files override this filter.
 
 ### Rechecking an uploaded file
 
-Actions saves new IDs before the final health check. The commit runner
-(or the plan runner on an idle run) checks unknown existing IDs in up to
-two passes with a fresh process per pass. It respects the host filter and
-`.fileever-ignore`. Each pass has a ten-minute soft budget.
-Run `python -m fileever recheck --host buzzheavier` to do one local pass.
-This only verifies existing IDs. It never uploads or removes files.
-Unresolved replicas still fail the final health check. A confirmed loss
-remains eligible for repair in the next sync.
+Actions stores a new ID before verification and publishes the verified
+result separately. The worker rechecks unknown IDs on its own provider in
+up to two fresh browser sessions per phase. To check unknown IDs locally,
+run `python -m fileever recheck --host buzzheavier`. This never uploads.

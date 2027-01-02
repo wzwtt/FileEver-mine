@@ -33,7 +33,7 @@ handling details.
 | `fileever/ledger.py` | Per-file JSON records under `data/files/<2-hex>/<key>.json` + `manifest.json` |
 | `fileever/queue.py` | Due-queue selection, batch planning |
 | `fileever/cli.py` | All commands; `--json` for CI consumption |
-| `.github/workflows/fileever.yml` | schedule/dispatch: plan → matrix run → commit to `data` branch |
+| `.github/workflows/fileever.yml` | schedule/dispatch: fileever/ci.py schedules isolated file/provider workers with incremental publication and global risk reporting |
 | `.github/workflows/fileever-adopt.yml` | dispatch-only: adopt a single id or multiline links into the ledger |
 
 ## Hard invariants — do not break these
