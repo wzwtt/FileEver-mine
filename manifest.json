@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2027-01-02T08:33:35Z",
+  "updated_at": "2027-01-02T08:36:06Z",
   "file_count": 10,
   "files": [
     {
@@ -104,13 +104,13 @@
         "zerofs": "write_only",
         "vikingfile": "write_only"
       },
-      "updated_at": "2027-01-02T08:33:35Z",
+      "updated_at": "2027-01-02T08:35:26Z",
       "copies": [
         {
           "host": "buzzheavier",
           "slot": 1,
           "status": "unknown",
-          "next_check": "2027-01-02T11:00:09Z"
+          "next_check": "2027-01-02T12:33:37Z"
         },
         {
           "host": "buzzheavier",
@@ -181,14 +181,14 @@
       "third_due": {
         "buzzheavier": "2027-01-03T19:23:01Z"
       },
-      "ok_count": 1,
+      "ok_count": 2,
       "complete": false,
       "replica_policy": {
         "buzzheavier": "read_write",
         "zerofs": "write_only",
         "vikingfile": "write_only"
       },
-      "updated_at": "2027-01-02T08:33:35Z",
+      "updated_at": "2027-01-02T08:35:47Z",
       "copies": [
         {
           "host": "buzzheavier",
@@ -211,8 +211,8 @@
         {
           "host": "buzzheavier",
           "slot": 2,
-          "status": "unknown",
-          "next_check": "2027-01-02T11:00:05Z"
+          "status": "ok",
+          "next_check": "2027-01-03T08:35:47Z"
         }
       ]
     },
@@ -353,14 +353,14 @@
       "third_due": {
         "buzzheavier": "2026-12-30T12:58:33Z"
       },
-      "ok_count": 2,
-      "complete": false,
+      "ok_count": 3,
+      "complete": true,
       "replica_policy": {
         "buzzheavier": "read_write",
         "zerofs": "write_only",
         "vikingfile": "write_only"
       },
-      "updated_at": "2027-01-02T08:33:35Z",
+      "updated_at": "2027-01-02T08:36:06Z",
       "copies": [
         {
           "host": "buzzheavier",
@@ -389,8 +389,8 @@
         {
           "host": "buzzheavier",
           "slot": 3,
-          "status": "unknown",
-          "next_check": "2027-01-02T11:00:06Z"
+          "status": "ok",
+          "next_check": "2027-01-03T08:36:06Z"
         }
       ]
     },
