@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2027-01-02T13:14:23Z",
+  "updated_at": "2027-01-02T15:48:04Z",
   "file_count": 10,
   "files": [
     {
@@ -104,13 +104,13 @@
         "zerofs": "write_only",
         "vikingfile": "write_only"
       },
-      "updated_at": "2027-01-02T13:14:23Z",
+      "updated_at": "2027-01-02T15:48:04Z",
       "copies": [
         {
           "host": "buzzheavier",
           "slot": 1,
-          "status": "missing",
-          "next_check": "2027-01-02T13:06:50Z"
+          "status": "unknown",
+          "next_check": "2027-01-02T15:48:04Z"
         },
         {
           "host": "buzzheavier",
@@ -134,7 +134,7 @@
           "host": "buzzheavier",
           "slot": 3,
           "status": "ok",
-          "next_check": "2027-01-03T12:58:05Z"
+          "next_check": "2027-01-03T13:08:58Z"
         }
       ]
     },
@@ -220,7 +220,7 @@
       "key": "f_9497176c2e7bf7aa",
       "name": "20261203骑行珍岙村枫林.tar.gpg",
       "size": 48761560246,
-      "quorum": 2,
+      "quorum": 3,
       "third_due": {
         "buzzheavier": "2027-01-02T15:33:56Z"
       },
